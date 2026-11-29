@@ -440,6 +440,51 @@ TEST(FloatFilters, ClippedBoxBlurGivesExactlyTheSameImageAsBoxBlur)
     }
 }
 
+// Whole-number sums are exact in any order, so the running sums give the same
+// 8-bit image bit for bit. Radii 0 to 10 and a radius larger than the image,
+// on images narrower and shorter than the window, so that every way the
+// window can be cut by the border is used.
+TEST(Filters, RunningBoxBlurGivesExactlyTheClippedBlursEightBitImage)
+{
+    const int sizes[][2] = {{1, 1}, {1, 9}, {9, 1}, {2, 3}, {7, 5}, {25, 4}, {13, 30}, {40, 23}};
+    for (const auto& size : sizes) {
+        const Image original = make_test_image(size[0], size[1]);
+        for (const int radius : {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 100}) {
+            Image expected = original;
+            pixelforge::box_blur_clipped(expected, radius);
+            Image running = original;
+            pixelforge::box_blur_running(running, radius);
+            ASSERT_EQ(pixels(running), pixels(expected))
+                << size[0] << "x" << size[1] << " radius " << radius;
+        }
+    }
+}
+
+// float values are added in another order, so only closeness is expected.
+TEST(FloatFilters, RunningBoxBlurAgreesWithTheClippedBlurToRounding)
+{
+    const pixelforge::FloatImage original = pixelforge::to_float(make_test_image(37, 21));
+    for (const int radius : {1, 2, 5, 10, 50}) {
+        pixelforge::FloatImage expected = original;
+        pixelforge::box_blur_clipped(expected, radius);
+        pixelforge::FloatImage running = original;
+        pixelforge::box_blur_running(running, radius);
+        for (std::size_t i = 0; i < running.size(); ++i) {
+            ASSERT_NEAR(running.data()[i], expected.data()[i], 1e-6f)
+                << "radius " << radius << ", value " << i;
+        }
+    }
+}
+
+TEST(Filters, RunningBoxBlurRejectsANegativeRadiusAndAcceptsAnEmptyImage)
+{
+    Image image = make_test_image(3, 3);
+    EXPECT_THROW(pixelforge::box_blur_running(image, -1), std::invalid_argument);
+    Image empty;
+    pixelforge::box_blur_running(empty, 2);
+    EXPECT_TRUE(empty.empty());
+}
+
 TEST(Filters, ClippedBoxBlurRejectsANegativeRadiusAndAcceptsAnEmptyImage)
 {
     Image image = make_test_image(3, 3);

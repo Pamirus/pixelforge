@@ -99,6 +99,20 @@ void box_blur_clipped_image(benchmark::State& state)
     report_bytes(state, image);
 }
 
+// Running sums along the columns and the rows (v12): the work per pixel should
+// not grow with the radius.
+template <typename T>
+void box_blur_running_image(benchmark::State& state)
+{
+    BasicImage<T> image(width, height);
+    const int radius = static_cast<int>(state.range(0));
+    for (auto _ : state) {
+        pixelforge::box_blur_running(image, radius);
+        benchmark::ClobberMemory();
+    }
+    report_bytes(state, image);
+}
+
 } // namespace
 
 BENCHMARK_TEMPLATE(grayscale_image, std::uint8_t)->Unit(benchmark::kMillisecond);
@@ -112,6 +126,10 @@ BENCHMARK_TEMPLATE(box_blur_image, std::uint8_t)
 BENCHMARK_TEMPLATE(box_blur_image, float)
     ->Arg(1)->Arg(2)->Arg(5)->Unit(benchmark::kMillisecond);
 BENCHMARK_TEMPLATE(box_blur_clipped_image, std::uint8_t)
-    ->Arg(1)->Arg(2)->Arg(5)->Unit(benchmark::kMillisecond);
+    ->DenseRange(1, 10)->Unit(benchmark::kMillisecond);
 BENCHMARK_TEMPLATE(box_blur_clipped_image, float)
-    ->Arg(1)->Arg(2)->Arg(5)->Unit(benchmark::kMillisecond);
+    ->Arg(1)->Arg(2)->Arg(5)->Arg(10)->Unit(benchmark::kMillisecond);
+BENCHMARK_TEMPLATE(box_blur_running_image, std::uint8_t)
+    ->DenseRange(1, 10)->Unit(benchmark::kMillisecond);
+BENCHMARK_TEMPLATE(box_blur_running_image, float)
+    ->Arg(1)->Arg(2)->Arg(5)->Arg(10)->Unit(benchmark::kMillisecond);

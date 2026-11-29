@@ -458,6 +458,99 @@ void box_blur_clipped(BasicImage<T>& image, int radius)
     box_blur_clipped_rows(source, image, radius, 0, image.height());
 }
 
+// Two running sums instead of adding up the whole window for every pixel.
+//
+// column[x] holds, for every channel, the sum of column x over the rows
+// top..bottom of the current window. Moving the window down one row adds the
+// row that enters at the bottom and subtracts the row that leaves at the top:
+// two operations per value, whatever the radius. For one output row, a second
+// running sum slides along `column` the same way, adding the column that
+// enters on the right and subtracting the one that leaves on the left. The sum
+// of the columns left..right is the sum of the whole window, so each pixel
+// costs about four additions per channel instead of (2r + 1)^2.
+//
+// 8-bit values are added as whole numbers, which is exact in any order, so the
+// result equals box_blur_clipped bit for bit. float sums are kept in double:
+// adding and subtracting thousands of times in float would let rounding
+// errors build up along the row, and the result still differs from the other
+// blurs in the last bits, because the order of the additions is different.
+template <typename T>
+void box_blur_running(BasicImage<T>& image, int radius)
+{
+    if (radius < 0) {
+        throw std::invalid_argument("blur radius must not be negative");
+    }
+    if (radius == 0 || image.empty()) {
+        return;
+    }
+    using Traits = ChannelTraits<T>;
+    using Running = std::conditional_t<Traits::is_8_bit, std::uint64_t, double>;
+    constexpr int channels = BasicImage<T>::channels;
+    const int width = image.width();
+    const int height = image.height();
+    radius = std::min(radius, std::max(width, height));
+
+    const BasicImage<T> source = image;
+    const auto values = static_cast<std::size_t>(width) * channels;
+    std::vector<Running> column(values, Running{0});
+
+    auto add_row = [&](int y) {
+        const T* const row = source.row(y).data();
+        for (std::size_t i = 0; i < values; ++i) {
+            column[i] += row[i];
+        }
+    };
+    auto subtract_row = [&](int y) {
+        const T* const row = source.row(y).data();
+        for (std::size_t i = 0; i < values; ++i) {
+            column[i] -= row[i];
+        }
+    };
+
+    // The window of row 0 covers the rows 0 to radius (or fewer).
+    for (int y = 0; y <= std::min(radius, height - 1); ++y) {
+        add_row(y);
+    }
+    for (int y = 0; y < height; ++y) {
+        const int rows = std::min(y + radius, height - 1) - std::max(y - radius, 0) + 1;
+        T* const out = image.row(y).data();
+
+        // The window of pixel 0 covers the columns 0 to radius (or fewer).
+        Running sum[channels] = {};
+        for (int x = 0; x <= std::min(radius, width - 1); ++x) {
+            for (int c = 0; c < channels; ++c) {
+                sum[c] += column[static_cast<std::size_t>(x) * channels + c];
+            }
+        }
+        for (int x = 0; x < width; ++x) {
+            const int columns = std::min(x + radius, width - 1) - std::max(x - radius, 0) + 1;
+            const int count = rows * columns;
+            for (int c = 0; c < channels; ++c) {
+                out[static_cast<std::size_t>(x) * channels + c] =
+                    Traits::mean(static_cast<typename Traits::Sum>(sum[c]), count);
+            }
+            // Slide to pixel x + 1: column x + radius + 1 enters, x - radius leaves.
+            if (x + radius + 1 < width) {
+                for (int c = 0; c < channels; ++c) {
+                    sum[c] += column[static_cast<std::size_t>(x + radius + 1) * channels + c];
+                }
+            }
+            if (x - radius >= 0) {
+                for (int c = 0; c < channels; ++c) {
+                    sum[c] -= column[static_cast<std::size_t>(x - radius) * channels + c];
+                }
+            }
+        }
+        // Slide to row y + 1: row y + radius + 1 enters, row y - radius leaves.
+        if (y + radius + 1 < height) {
+            add_row(y + radius + 1);
+        }
+        if (y - radius >= 0) {
+            subtract_row(y - radius);
+        }
+    }
+}
+
 // Explicit instantiations: the compiler generates each filter for both
 // channel types here, so the declarations in filters.hpp are all other files
 // need.
@@ -483,6 +576,8 @@ template void box_blur_clipped(Image&, int);
 template void box_blur_clipped_rows(const Image&, Image&, int, int, int);
 template void box_blur_clipped_rows(const FloatImage&, FloatImage&, int, int, int);
 template void box_blur_clipped(FloatImage&, int);
+template void box_blur_running(Image&, int);
+template void box_blur_running(FloatImage&, int);
 template void sharpen(Image&);
 template void sharpen(FloatImage&);
 template void sobel(Image&);
@@ -561,7 +656,7 @@ std::string Rotate90::description() const
 
 void BoxBlur::apply(Image& image) const
 {
-    box_blur(image, radius_);
+    box_blur_running(image, radius_);
 }
 
 std::string BoxBlur::description() const

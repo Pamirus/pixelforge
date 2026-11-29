@@ -135,6 +135,13 @@ void box_blur(BasicImage<T>& image, int radius);
 template <typename T>
 void box_blur_clipped(BasicImage<T>& image, int radius);
 
+// The same blur with running sums, so a pixel costs about the same for every
+// radius (stage v12). On 8-bit images the result is exactly box_blur's; on
+// float images it agrees to within rounding (about 1e-6), because the values
+// are added in a different order. BoxBlur and the command line use this one.
+template <typename T>
+void box_blur_running(BasicImage<T>& image, int radius);
+
 // The work of box_blur_clipped for the rows y_begin to y_end - 1 only: reads
 // `source` (an unchanged copy of the image) and writes those rows of `image`.
 // Two threads that are given different rows write different memory and read
