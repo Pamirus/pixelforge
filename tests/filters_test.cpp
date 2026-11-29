@@ -230,6 +230,58 @@ TEST(Filters, FlippingTwiceGivesTheOriginal)
     }
 }
 
+// Pixel x of every row moved to width - 1 - x, built pixel by pixel here so
+// that the library's flips are compared with something they do not share.
+namespace {
+
+Image mirrored_by_hand(const Image& image)
+{
+    Image result(image.width(), image.height());
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            std::copy_n(image.row(y).data() + x * Image::channels, Image::channels,
+                        result.row(y).data() + (image.width() - 1 - x) * Image::channels);
+        }
+    }
+    return result;
+}
+
+} // namespace
+
+// On ARM the 8-bit flip moves 16 pixels from each end at a time and finishes
+// the middle pixel by pixel. Every width from 1 to 70 uses each way the two
+// parts can meet: no block at all, blocks with nothing left over, an odd
+// middle pixel, up to 31 pixels left for the plain loop.
+TEST(Filters, FlipHorizontalMatchesAMirrorBuiltByHandForEveryWidth)
+{
+    for (int width = 1; width <= 70; ++width) {
+        const Image original = make_test_image(width, 3);
+        Image image = original;
+        pixelforge::flip_horizontal(image);
+        ASSERT_EQ(pixels(image), pixels(mirrored_by_hand(original))) << "width " << width;
+    }
+}
+
+// A crop has rows that do not start at the start of the image's rows. The
+// crop is 50 pixels wide, so the vector blocks are used inside it.
+TEST(Filters, FlipHorizontalOfAWideCropMovesOnlyItsPixels)
+{
+    const Image original = make_test_image(70, 4);
+    Image image = original;
+    pixelforge::flip_horizontal(pixelforge::ImageView(image).crop(7, 1, 50, 2));
+    for (int y = 0; y < original.height(); ++y) {
+        for (int x = 0; x < original.width(); ++x) {
+            const bool inside = y >= 1 && y < 3 && x >= 7 && x < 57;
+            const int from = inside ? 7 + (56 - x) : x;
+            const auto expected = original.row(y).subspan(
+                static_cast<std::size_t>(from) * Image::channels, Image::channels);
+            const auto actual = image.row(y).subspan(
+                static_cast<std::size_t>(x) * Image::channels, Image::channels);
+            ASSERT_TRUE(std::ranges::equal(actual, expected)) << x << ", " << y;
+        }
+    }
+}
+
 // The flips take a view, so they can mirror just part of an image.
 TEST(Filters, FlipsChangeOnlyTheCrop)
 {

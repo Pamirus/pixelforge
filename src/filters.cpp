@@ -11,7 +11,12 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
+
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 namespace pixelforge {
 
@@ -127,15 +132,84 @@ void threshold(BasicImage<T>& image, int level)
     }
 }
 
+namespace {
+
+// Swaps pixel left with pixel right, then the next pair inwards, until the two
+// meet. right is the last pixel, not one past it.
+template <typename T>
+void mirror_pixels(T* row, int left, int right)
+{
+    constexpr int channels = BasicImageView<T>::channels;
+    for (; left < right; ++left, --right) {
+        std::swap_ranges(row + left * channels, row + (left + 1) * channels,
+                         row + right * channels);
+    }
+}
+
+#if defined(__ARM_NEON)
+
+// The 16 bytes of v in the opposite order. NEON has no single instruction for
+// that: rev64 reverses the bytes inside each 8-byte half, and ext then swaps
+// the two halves.
+uint8x16_t reversed(uint8x16_t v)
+{
+    const uint8x16_t halves_reversed = vrev64q_u8(v);
+    return vextq_u8(halves_reversed, halves_reversed, 8);
+}
+
+uint8x16x3_t reversed(uint8x16x3_t channels)
+{
+    return {{reversed(channels.val[0]), reversed(channels.val[1]), reversed(channels.val[2])}};
+}
+
+// One 8-bit row with NEON, 16 pixels from each end at a time. vld3q_u8 loads
+// 48 bytes and sorts them by channel, sixteen R values in one register, the G
+// values in the next, the B values in the third; vst3q_u8 does the opposite.
+// Reversing each of the three registers therefore reverses the order of the
+// pixels and keeps the channels inside each pixel in order, which reversing
+// the 48 bytes directly would not (RGB would become BGR).
+//
+// v8 found that the plain loop moves one byte per instruction, about 12
+// instructions per pair of pixels; here 32 pixels take two loads, six
+// reversals of two instructions each and two stores.
+void mirror_row_neon(std::uint8_t* row, int width)
+{
+    constexpr int block = 16; // pixels: one NEON register per channel
+    constexpr int channels = Image::channels;
+    int left = 0;
+    int right = width; // one past the last pixel not yet moved
+    // The two blocks do not overlap while 32 pixels or more are left.
+    for (; right - left >= 2 * block; left += block, right -= block) {
+        std::uint8_t* const left_block = row + left * channels;
+        std::uint8_t* const right_block = row + (right - block) * channels;
+        const uint8x16x3_t from_left = vld3q_u8(left_block);
+        const uint8x16x3_t from_right = vld3q_u8(right_block);
+        vst3q_u8(left_block, reversed(from_right));
+        vst3q_u8(right_block, reversed(from_left));
+    }
+    // Fewer than 32 pixels in the middle, pixel by pixel.
+    mirror_pixels(row, left, right - 1);
+}
+
+#endif
+
+} // namespace
+
+// On ARM, 8-bit rows use the NEON version above. float rows, and every row on
+// other processors (the Linux CI runs on x86), use the plain loop. Both give
+// the same image; a test compares them with a mirror built by hand.
 template <typename T>
 void flip_horizontal(BasicImageView<T> view)
 {
-    constexpr int channels = BasicImageView<T>::channels;
     for (int y = 0; y < view.height(); ++y) {
-        for (int left = 0, right = view.width() - 1; left < right; ++left, --right) {
-            std::swap_ranges(view.pixel(left, y), view.pixel(left, y) + channels,
-                             view.pixel(right, y));
+        T* const row = view.row(y).data();
+#if defined(__ARM_NEON)
+        if constexpr (std::is_same_v<T, std::uint8_t>) {
+            mirror_row_neon(row, view.width());
+            continue;
         }
+#endif
+        mirror_pixels(row, 0, view.width() - 1);
     }
 }
 

@@ -72,7 +72,8 @@ template <typename T>
 void threshold(BasicImage<T>& image, int level);
 
 // Mirrors the pixels left to right. The flips take a view, so they work on a
-// whole image or on a crop of one.
+// whole image or on a crop of one. On ARM processors 8-bit images are flipped
+// with NEON vector instructions, 16 pixels at a time.
 template <typename T>
 void flip_horizontal(BasicImageView<T> view);
 
