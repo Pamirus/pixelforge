@@ -16,6 +16,7 @@
 // version; the tests check that.
 
 #include "pixelforge/image.hpp"
+#include "pixelforge/thread_pool.hpp"
 
 #include <cstddef>
 #include <thread>
@@ -64,5 +65,12 @@ void parallel_chunks(std::size_t count, unsigned threads, Work work)
 void brightness_parallel(Image& image, int amount, unsigned threads);
 void grayscale_parallel(Image& image, unsigned threads);
 void box_blur_parallel(Image& image, int radius, unsigned threads);
+
+// The same on the threads of a pool that was started earlier (thread_pool.hpp),
+// split into pool.size() pieces. v12 compares these with the versions above,
+// which start new threads on every call.
+void brightness_parallel(Image& image, int amount, ThreadPool& pool);
+void grayscale_parallel(Image& image, ThreadPool& pool);
+void box_blur_parallel(Image& image, int radius, ThreadPool& pool);
 
 } // namespace pixelforge

@@ -6,7 +6,8 @@ add_library(pixelforge_core STATIC
   io.cpp
   histogram.cpp
   parallel.cpp
-  planar.cpp)
+  planar.cpp
+  thread_pool.cpp)
 target_include_directories(pixelforge_core PUBLIC ${PROJECT_SOURCE_DIR}/include)
 find_package(Threads REQUIRED)
 target_link_libraries(pixelforge_core PUBLIC Threads::Threads)

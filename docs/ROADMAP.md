@@ -134,7 +134,7 @@ other work and have to wait until Pamir can close everything else.
 - [x] Brightness in 8-bit saturating arithmetic (also for negative amounts)
 - [x] Grayscale loop that counts pixels instead of bytes
 - [x] Horizontal flip with vector (NEON) reverse instructions
-- [ ] Thread pool instead of new threads on every call
+- [x] Thread pool instead of new threads on every call
 - [ ] Box blur with a running sum, or in two passes
 - [ ] Find out why the lazy chain does not beat three in-place passes
 - [ ] Find out why the bad counter layout is fast on the flat image

@@ -11,22 +11,38 @@ namespace pixelforge {
 
 using detail::ChannelTraits;
 
-void brightness_parallel(Image& image, int amount, unsigned threads)
+namespace {
+
+// Each filter is written once against `split`, which is called as
+// split(count, work) and runs work(begin, end) on pieces of [0, count): either
+// with new threads (parallel_chunks) or on a ThreadPool. So the two versions
+// differ only in how the threads are found, which is what v12 measures.
+template <typename Split>
+void brightness_split(Image& image, int amount, Split split)
 {
     std::uint8_t* const p = image.data();
-    parallel_chunks(image.size(), threads, [=](std::size_t begin, std::size_t end) {
+    split(image.size(), [=](std::size_t begin, std::size_t end) {
         brighten_bytes(p + begin, end - begin, amount);
     });
 }
 
-void grayscale_parallel(Image& image, unsigned threads)
+template <typename Split>
+void grayscale_split(Image& image, Split split)
 {
     std::uint8_t* const p = image.data();
     const std::size_t pixels = image.size() / Image::channels;
     // The pieces are counted in pixels, so no piece cuts a pixel in two.
-    parallel_chunks(pixels, threads, [=](std::size_t begin, std::size_t end) {
+    split(pixels, [=](std::size_t begin, std::size_t end) {
+        // A local copy of the captured pointer, read once. The ThreadPool hands
+        // the address of this lambda to a std::function, so the lambda object
+        // "escapes", and a store through a std::uint8_t pointer may change any
+        // object, this lambda's captured p included. Without the copy the
+        // compiler read p from the lambda again after every store and did not
+        // vectorize the loop: on one thread the pool version took 8 to 19 ms
+        // against 1.5 to 1.8 ms (v12). The lazy chain had the same problem in v9.
+        std::uint8_t* const base = p;
         for (std::size_t n = begin; n < end; ++n) {
-            std::uint8_t* const pixel = p + n * Image::channels;
+            std::uint8_t* const pixel = base + n * Image::channels;
             const std::uint8_t gray = ChannelTraits<std::uint8_t>::average(pixel);
             pixel[0] = gray;
             pixel[1] = gray;
@@ -35,7 +51,8 @@ void grayscale_parallel(Image& image, unsigned threads)
     });
 }
 
-void box_blur_parallel(Image& image, int radius, unsigned threads)
+template <typename Split>
+void box_blur_split(Image& image, int radius, Split split)
 {
     if (radius < 0) {
         throw std::invalid_argument("blur radius must not be negative");
@@ -46,11 +63,53 @@ void box_blur_parallel(Image& image, int radius, unsigned threads)
     // Every thread reads this unchanged copy and writes its own rows of image.
     const Image source = image;
     Image* const out = &image;
-    parallel_chunks(static_cast<std::size_t>(image.height()), threads,
-                    [&source, out, radius](std::size_t begin, std::size_t end) {
-                        box_blur_clipped_rows(source, *out, radius, static_cast<int>(begin),
-                                              static_cast<int>(end));
-                    });
+    split(static_cast<std::size_t>(image.height()),
+          [&source, out, radius](std::size_t begin, std::size_t end) {
+              box_blur_clipped_rows(source, *out, radius, static_cast<int>(begin),
+                                    static_cast<int>(end));
+          });
+}
+
+auto new_threads(unsigned threads)
+{
+    return [threads](std::size_t count, auto work) { parallel_chunks(count, threads, work); };
+}
+
+auto on_pool(ThreadPool& pool)
+{
+    return [&pool](std::size_t count, auto work) { pool.run_chunks(count, work); };
+}
+
+} // namespace
+
+void brightness_parallel(Image& image, int amount, unsigned threads)
+{
+    brightness_split(image, amount, new_threads(threads));
+}
+
+void grayscale_parallel(Image& image, unsigned threads)
+{
+    grayscale_split(image, new_threads(threads));
+}
+
+void box_blur_parallel(Image& image, int radius, unsigned threads)
+{
+    box_blur_split(image, radius, new_threads(threads));
+}
+
+void brightness_parallel(Image& image, int amount, ThreadPool& pool)
+{
+    brightness_split(image, amount, on_pool(pool));
+}
+
+void grayscale_parallel(Image& image, ThreadPool& pool)
+{
+    grayscale_split(image, on_pool(pool));
+}
+
+void box_blur_parallel(Image& image, int radius, ThreadPool& pool)
+{
+    box_blur_split(image, radius, on_pool(pool));
 }
 
 } // namespace pixelforge
