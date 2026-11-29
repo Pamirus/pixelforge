@@ -20,8 +20,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <stdexcept>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 namespace pixelforge::lazy {
@@ -44,10 +46,33 @@ struct Brightness {
     template <typename T>
     T operator()(T value) const
     {
-        using Traits = detail::ChannelTraits<T>;
-        using Work = typename Traits::Work;
-        return static_cast<T>(
-            std::clamp<Work>(value + Traits::from_setting(amount_), 0, Traits::max));
+        if constexpr (std::is_same_v<T, std::uint8_t>) {
+            // Stage v12: in 8-bit arithmetic, like brighten_bytes in
+            // filters.cpp. Up to v11 this was std::clamp<int>(value + amount),
+            // which made the compiler widen every byte to 32 bits, clamp four
+            // values per instruction and narrow them again: 35 instructions
+            // per 16 bytes for the whole chain of three. The in-place passes
+            // had the same int arithmetic, about 41 instructions per 16 bytes
+            // in three loops. The instructions, not the memory, set the time,
+            // so saving two of the three trips through memory changed little;
+            // that is why the two tied in v9 (README, v12 update). Now the
+            // chain is five vector instructions per 16 bytes and waits for
+            // memory, and then the one pass wins.
+            //
+            // Both steps are done every time, one of them by zero: a
+            // saturating add of `up` (the sum wraps past 255 exactly when it is
+            // too large) and a subtraction of `down` that stops at 0. That
+            // needs no branch on the sign, which matters in a fused loop where
+            // two Brightness filters would otherwise give four loop versions.
+            const auto up = static_cast<std::uint8_t>(std::max(amount_, 0));
+            const auto down = static_cast<std::uint8_t>(std::max(-amount_, 0));
+            const auto sum = static_cast<std::uint8_t>(value + up);
+            const std::uint8_t raised = sum < value ? std::uint8_t{255} : sum;
+            return static_cast<std::uint8_t>(std::max(raised, down) - down);
+        } else {
+            using Traits = detail::ChannelTraits<T>;
+            return std::clamp(value + Traits::from_setting(amount_), T{0}, Traits::max);
+        }
     }
 
 private:
@@ -96,6 +121,23 @@ public:
         const std::tuple<Ops...> ops = ops_;
         T* const dst = out.data();
         const std::size_t size = out.size();
+        // In place, the same loop with one pointer (stage v12). With two
+        // pointers the compiler does not know whether they overlap, so it
+        // checks before the vector loop: if dst is less than one step of the
+        // vector loop after src (16 bytes in the v11 code), the stores of one
+        // step could change bytes a later load has to read, and the vector
+        // loop would see other values than the byte loop. Then it takes the
+        // byte loop. When dst == src the
+        // distance is 0, so an in-place chain ran one byte at a time; the
+        // check cannot tell "the same place" (safe here, each value is read
+        // before it is written) from "a few bytes apart" (not safe). Two
+        // images never overlap otherwise: each owns its own vector.
+        if (dst == src) {
+            for (std::size_t i = 0; i < size; ++i) {
+                dst[i] = run(ops, dst[i]);
+            }
+            return;
+        }
         for (std::size_t i = 0; i < size; ++i) {
             dst[i] = run(ops, src[i]);
         }

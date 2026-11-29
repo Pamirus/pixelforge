@@ -15,7 +15,8 @@ A loop is *memory-bound* if the speed of the memory limits it, and
 byte stays the same:
 
 - A memory-bound loop gets slower per byte when the image no longer fits in the
-  cache (the A18 Pro has 4 MB of L2 per core group; the 48 KB image lives in the
+  cache (the A18 Pro has 4 MB of L2 per core group, corrected below: 16 MB for
+  the performance cores; the 48 KB image lives in the
   fastest cache, the 50 MB one in no cache), and then settles near the speed of
   a plain copy.
 - A compute-bound loop takes the same time per byte at every size.
@@ -92,6 +93,13 @@ starting threads on every call remains the guess to test. Neither was tested.
   timed on the 4K image in v8). Float images were not run.
 - The L2 size above is from the benchmark's own report (4 MB x 6), not from a
   test of mine. Where the speed falls between 3 and 12.6 MB fits it, nothing more.
+  *Correction (v12):* that report gives the efficiency cores' value.
+  `sysctl hw.perflevel0.l2cachesize` says the two performance cores share 16 MB
+  of L2 (`hw.perflevel1.l2cachesize`: 4 MB for the four efficiency cores). If the
+  benchmark ran on the performance cores, which is likely but was not checked,
+  the 12.6 MB image fitted in their L2, and the drop from 3 to 12.6 MB is not
+  the image leaving the L2. The 50 MB image is larger than every cache macOS
+  reports.
 - No hardware counters (cache misses) were read; the conclusions come from timing
   alone, plus the assembly for brightness.
 

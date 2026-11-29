@@ -136,7 +136,7 @@ other work and have to wait until Pamir can close everything else.
 - [x] Horizontal flip with vector (NEON) reverse instructions
 - [x] Thread pool instead of new threads on every call
 - [x] Box blur with a running sum, or in two passes
-- [ ] Find out why the lazy chain does not beat three in-place passes
+- [x] Find out why the lazy chain does not beat three in-place passes
 - [ ] Find out why the bad counter layout is fast on the flat image
 - [ ] Re-measure the tag history and the thread and histogram tables *(quiet machine)*
 - [ ] Read GCC's vectorization report as well as Clang's

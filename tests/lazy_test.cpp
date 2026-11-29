@@ -104,6 +104,35 @@ TEST(Lazy, CanBeAssignedInPlace)
     expect_equal(image, expected);
 }
 
+TEST(Lazy, BrightnessMatchesTheFilterForEveryValueAndAmount)
+{
+    // lazy::Brightness has its own 8-bit arithmetic since v12; it must agree
+    // with brightness() on every channel value, for steps up, down and beyond
+    // +-255.
+    Image original(256, 1);
+    for (std::size_t i = 0; i < original.size(); ++i) {
+        original.data()[i] = static_cast<std::uint8_t>(i % 256);
+    }
+    for (int amount = -260; amount <= 260; ++amount) {
+        Image eager = original;
+        brightness(eager, amount);
+        const Image lazy_result = (lazy::from(original) | lazy::Brightness{amount}).evaluate();
+        ASSERT_NO_FATAL_FAILURE(expect_equal(lazy_result, eager)) << "amount " << amount;
+    }
+}
+
+TEST(Lazy, InPlaceGivesTheSameAsIntoAnotherImage)
+{
+    // In place takes a loop of its own. 67 x 13 x 3 bytes is not a multiple
+    // of 16, so the vector loop and the bytes after it both run.
+    Image image = make_pattern<std::uint8_t>(67, 13);
+    const auto chain = lazy::from(image) | lazy::Brightness{90} | lazy::Negative{}
+                       | lazy::Brightness{-40};
+    const Image elsewhere = chain.evaluate();
+    chain.assign_to(image);
+    expect_equal(image, elsewhere);
+}
+
 TEST(Lazy, ResultOfTheWrongSizeIsRejected)
 {
     const Image source(4, 4);
