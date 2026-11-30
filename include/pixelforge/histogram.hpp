@@ -26,6 +26,14 @@
 //                          but a cache line (64 bytes) holds counters of several
 //                          threads, and when one thread writes the line, the
 //                          others' copies are invalidated. That is false sharing.
+//
+// Stage v12 found that false sharing is cheap when every thread adds to the
+// same counter over and over (an image with one gray level) and costly when
+// it jumps between counters (many levels). A load from an address the core
+// has just written takes the value from the core's own store buffer, so it
+// does not wait for the line; a load from a counter written long ago does.
+// Atomic adds work on the line itself and cannot do that, so for them one
+// shared counter is the worst case (README, v10, v12 update).
 
 #include "pixelforge/image.hpp"
 
