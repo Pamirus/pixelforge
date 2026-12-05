@@ -7,6 +7,7 @@
 // The pool_ rows run the same filters on a ThreadPool that is started once,
 // outside the timed loop (v12); the empty_ rows split no work at all and so
 // time only starting threads, or waking a pool's threads, and waiting for them.
+// The pool_*_float rows are the pool rows on a float image (99.5 MB, v12).
 
 #include <benchmark/benchmark.h>
 
@@ -20,6 +21,7 @@
 
 namespace {
 
+using pixelforge::BasicImage;
 using pixelforge::Image;
 
 constexpr int width = 3840;
@@ -60,37 +62,43 @@ void parallel_blur_radius2(benchmark::State& state)
     state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(image.size()));
 }
 
+template <typename T>
 void pool_brightness(benchmark::State& state)
 {
-    Image image(width, height);
+    BasicImage<T> image(width, height);
     pixelforge::ThreadPool pool(static_cast<unsigned>(state.range(0)));
     for (auto _ : state) {
         pixelforge::brightness_parallel(image, 20, pool);
         benchmark::ClobberMemory();
     }
-    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(image.size()));
+    state.SetBytesProcessed(state.iterations() *
+                            static_cast<std::int64_t>(image.size() * sizeof(T)));
 }
 
+template <typename T>
 void pool_grayscale(benchmark::State& state)
 {
-    Image image(width, height);
+    BasicImage<T> image(width, height);
     pixelforge::ThreadPool pool(static_cast<unsigned>(state.range(0)));
     for (auto _ : state) {
         pixelforge::grayscale_parallel(image, pool);
         benchmark::ClobberMemory();
     }
-    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(image.size()));
+    state.SetBytesProcessed(state.iterations() *
+                            static_cast<std::int64_t>(image.size() * sizeof(T)));
 }
 
+template <typename T>
 void pool_blur_radius2(benchmark::State& state)
 {
-    Image image(width, height);
+    BasicImage<T> image(width, height);
     pixelforge::ThreadPool pool(static_cast<unsigned>(state.range(0)));
     for (auto _ : state) {
         pixelforge::box_blur_parallel(image, 2, pool);
         benchmark::ClobberMemory();
     }
-    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(image.size()));
+    state.SetBytesProcessed(state.iterations() *
+                            static_cast<std::int64_t>(image.size() * sizeof(T)));
 }
 
 // One piece per thread and nothing to do in it.
@@ -121,8 +129,20 @@ void empty_pool(benchmark::State& state)
 BENCHMARK(parallel_brightness)->DenseRange(1, 6)->UseRealTime()->Unit(benchmark::kMillisecond);
 BENCHMARK(parallel_grayscale)->DenseRange(1, 6)->UseRealTime()->Unit(benchmark::kMillisecond);
 BENCHMARK(parallel_blur_radius2)->DenseRange(1, 6)->UseRealTime()->Unit(benchmark::kMillisecond);
-BENCHMARK(pool_brightness)->DenseRange(1, 6)->UseRealTime()->Unit(benchmark::kMillisecond);
-BENCHMARK(pool_grayscale)->DenseRange(1, 6)->UseRealTime()->Unit(benchmark::kMillisecond);
-BENCHMARK(pool_blur_radius2)->DenseRange(1, 6)->UseRealTime()->Unit(benchmark::kMillisecond);
+BENCHMARK(pool_brightness<std::uint8_t>)
+    ->Name("pool_brightness")->DenseRange(1, 6)->UseRealTime()->Unit(benchmark::kMillisecond);
+BENCHMARK(pool_grayscale<std::uint8_t>)
+    ->Name("pool_grayscale")->DenseRange(1, 6)->UseRealTime()->Unit(benchmark::kMillisecond);
+BENCHMARK(pool_blur_radius2<std::uint8_t>)
+    ->Name("pool_blur_radius2")->DenseRange(1, 6)->UseRealTime()->Unit(benchmark::kMillisecond);
+BENCHMARK(pool_brightness<float>)
+    ->Name("pool_brightness_float")->DenseRange(1, 6)->UseRealTime()->Unit(benchmark::kMillisecond);
+BENCHMARK(pool_grayscale<float>)
+    ->Name("pool_grayscale_float")->DenseRange(1, 6)->UseRealTime()->Unit(benchmark::kMillisecond);
+BENCHMARK(pool_blur_radius2<float>)
+    ->Name("pool_blur_radius2_float")
+    ->DenseRange(1, 6)
+    ->UseRealTime()
+    ->Unit(benchmark::kMillisecond);
 BENCHMARK(empty_new_threads)->DenseRange(1, 6)->UseRealTime()->Unit(benchmark::kMicrosecond);
 BENCHMARK(empty_pool)->DenseRange(1, 6)->UseRealTime()->Unit(benchmark::kMicrosecond);

@@ -140,7 +140,7 @@ other work and have to wait until Pamir can close everything else.
 - [x] Find out why the bad counter layout is fast on the flat image
 - [ ] Re-measure the tag history and the thread and histogram tables *(quiet machine)*
 - [x] Read GCC's vectorization report as well as Clang's
-- [ ] Run the layout, memory-bound and thread experiments on `float` images
+- [x] Run the layout, memory-bound and thread experiments on `float` images
 - [ ] Re-measure the rotation's access order
 - [ ] Put more filters into the tag history
 - [ ] README row, tag `v12`

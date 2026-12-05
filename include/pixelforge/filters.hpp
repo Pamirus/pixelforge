@@ -41,6 +41,11 @@ void brightness(BasicImage<T>& image, int amount);
 // brightness_parallel both use it, so they cannot drift apart.
 void brighten_bytes(std::uint8_t* p, std::size_t count, int amount);
 
+// The same for count float channel values: adds amount / 255 to each and keeps
+// the result in 0..1. Used by brightness, brightness_parallel and the planar
+// brightness on float images.
+void brighten_floats(float* p, std::size_t count, int amount);
+
 // The brightness of 8-bit images as a lookup table: entry v is what
 // brightness(image, amount) turns the channel value v into. The function is
 // constexpr, so it can build a table while the program is compiled, as the

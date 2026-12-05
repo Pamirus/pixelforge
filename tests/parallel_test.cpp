@@ -27,7 +27,8 @@ Image make_pattern(int width, int height)
     return image;
 }
 
-void expect_equal(const Image& a, const Image& b)
+template <typename T>
+void expect_equal(const BasicImage<T>& a, const BasicImage<T>& b)
 {
     ASSERT_EQ(a.width(), b.width());
     ASSERT_EQ(a.height(), b.height());
@@ -114,4 +115,36 @@ TEST(Parallel, EmptyImagesAreLeftAlone)
     grayscale_parallel(image, 4);
     box_blur_parallel(image, 2, 4);
     EXPECT_TRUE(image.empty());
+}
+
+// The float versions (v12) do the same arithmetic per value as the serial
+// filters, so they too must give equal values, not only close ones.
+TEST(Parallel, FloatFiltersMatchTheSerialFilters)
+{
+    for (const auto [w, h] : sizes) {
+        const FloatImage original = to_float(make_pattern(w, h));
+        for (const unsigned threads : thread_counts) {
+            for (const int amount : {60, -90}) {
+                FloatImage expected = original;
+                brightness(expected, amount);
+                FloatImage actual = original;
+                brightness_parallel(actual, amount, threads);
+                expect_equal(actual, expected);
+            }
+
+            FloatImage expected = original;
+            grayscale(expected);
+            FloatImage actual = original;
+            grayscale_parallel(actual, threads);
+            expect_equal(actual, expected);
+
+            for (const int radius : {1, 2, 5, 100}) {
+                expected = original;
+                box_blur_clipped(expected, radius);
+                actual = original;
+                box_blur_parallel(actual, radius, threads);
+                expect_equal(actual, expected);
+            }
+        }
+    }
 }

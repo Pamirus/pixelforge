@@ -1,10 +1,12 @@
 #pragma once
 
-// An 8-bit image stored in planes: all the red values, then all the green
-// values, then all the blue ones (RRR…GGG…BBB…), where Image keeps each
-// pixel's three values together (RGBRGB…). The two layouts hold the same
-// information. Which one is faster depends on how an operation reads it, and
-// stage v8 measures that.
+// An image stored in planes: all the red values, then all the green values,
+// then all the blue ones (RRR…GGG…BBB…), where Image keeps each pixel's three
+// values together (RGBRGB…). The two layouts hold the same information. Which
+// one is faster depends on how an operation reads it, and stage v8 measures
+// that. Like BasicImage, the class is a template over the channel type, with
+// the aliases PlanarImage (8-bit) and FloatPlanarImage; v8 had the 8-bit
+// class only, and v12 added float to repeat the measurements with it.
 //
 //   interleaved:  R0 G0 B0 R1 G1 B1 R2 G2 B2 …    pixel-wise work reads one
 //                                                  stretch of memory
@@ -20,17 +22,22 @@
 
 namespace pixelforge {
 
-class PlanarImage {
+template <typename T>
+class BasicPlanarImage {
 public:
-    static constexpr int channels = Image::channels;
+    using channel_type = T;
+    static constexpr int channels = BasicImage<T>::channels;
 
     // An empty image: no pixels, width and height 0.
-    PlanarImage() = default;
+    BasicPlanarImage() = default;
 
     // A black width × height image. Throws std::invalid_argument if width or
     // height is not positive, and std::length_error if the image is too large,
     // like Image does.
-    PlanarImage(int width, int height);
+    BasicPlanarImage(int width, int height)
+        : data_(detail::channel_count(width, height)), width_(width), height_(height)
+    {
+    }
 
     int width() const noexcept { return data_.empty() ? 0 : width_; }
     int height() const noexcept { return data_.empty() ? 0 : height_; }
@@ -41,42 +48,52 @@ public:
 
     // The width × height values of one channel: 0 is red, 1 green, 2 blue.
     // Not checked, like operator[].
-    std::span<std::uint8_t> plane(int channel) noexcept
+    std::span<T> plane(int channel) noexcept
     {
         return {data_.data() + plane_size() * static_cast<std::size_t>(channel), plane_size()};
     }
-    std::span<const std::uint8_t> plane(int channel) const noexcept
+    std::span<const T> plane(int channel) const noexcept
     {
         return {data_.data() + plane_size() * static_cast<std::size_t>(channel), plane_size()};
     }
 
     // All three planes in one block, red first.
-    std::uint8_t* data() noexcept { return data_.data(); }
-    const std::uint8_t* data() const noexcept { return data_.data(); }
+    T* data() noexcept { return data_.data(); }
+    const T* data() const noexcept { return data_.data(); }
 
 private:
     std::size_t plane_size() const noexcept { return data_.size() / channels; }
 
-    std::vector<std::uint8_t> data_;
+    std::vector<T> data_;
     int width_ = 0;
     int height_ = 0;
 };
 
+using PlanarImage = BasicPlanarImage<std::uint8_t>;
+using FloatPlanarImage = BasicPlanarImage<float>;
+
 // The same pixels in the other layout. Both copy every value.
-[[nodiscard]] PlanarImage to_planar(const Image& image);
-[[nodiscard]] Image to_interleaved(const PlanarImage& image);
+template <typename T>
+[[nodiscard]] BasicPlanarImage<T> to_planar(const BasicImage<T>& image);
+template <typename T>
+[[nodiscard]] BasicImage<T> to_interleaved(const BasicPlanarImage<T>& image);
 
 // The filters of filters.hpp that a planar layout changes, with the same
 // arithmetic, so the two layouts give the same pixels.
-void grayscale(PlanarImage& image);
-void brightness(PlanarImage& image, int amount);
+template <typename T>
+void grayscale(BasicPlanarImage<T>& image);
+template <typename T>
+void brightness(BasicPlanarImage<T>& image, int amount);
 
-// Adds amount to one channel only, clamped to 0..255: 0 is red, 1 green, 2
-// blue. Throws std::invalid_argument for another channel number. There is a
-// version for each layout. A planar image reads and writes only that
-// channel's plane; an interleaved one has to step through all of its memory
-// to reach every third value.
-void brighten_channel(PlanarImage& image, int channel, int amount);
-void brighten_channel(Image& image, int channel, int amount);
+// Adds amount (on the 0 to 255 scale, as for brightness) to one channel only,
+// clamped to the channel's range: 0 is red, 1 green, 2 blue. Throws
+// std::invalid_argument for another channel number. There is a version for
+// each layout. A planar image reads and writes only that channel's plane; an
+// interleaved one has to step through all of its memory to reach every third
+// value.
+template <typename T>
+void brighten_channel(BasicPlanarImage<T>& image, int channel, int amount);
+template <typename T>
+void brighten_channel(BasicImage<T>& image, int channel, int amount);
 
 } // namespace pixelforge

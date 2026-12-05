@@ -1,6 +1,7 @@
 #include "pixelforge/planar.hpp"
 
 #include "pixelforge/detail/channel_traits.hpp"
+#include "pixelforge/filters.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -8,6 +9,8 @@
 #include <stdexcept>
 
 namespace pixelforge {
+
+using detail::ChannelTraits;
 
 namespace {
 
@@ -18,28 +21,34 @@ void check_channel(int channel)
     }
 }
 
-std::uint8_t brightened(std::uint8_t value, int step)
+// value + step, kept in the channel's range. step is already on the channel's
+// scale: an int for 8-bit channels, a fraction of 1 for float ones.
+template <typename T>
+T brightened(T value, typename ChannelTraits<T>::Work step)
 {
-    return static_cast<std::uint8_t>(std::clamp(value + step, 0, 255));
+    using Work = typename ChannelTraits<T>::Work;
+    return static_cast<T>(std::clamp(value + step, Work{0}, ChannelTraits<T>::max));
+}
+
+template <typename T>
+typename ChannelTraits<T>::Work channel_step(int amount)
+{
+    return ChannelTraits<T>::from_setting(std::clamp(amount, -255, 255));
 }
 
 } // namespace
 
-PlanarImage::PlanarImage(int width, int height)
-    : data_(detail::channel_count(width, height)), width_(width), height_(height)
-{
-}
-
-PlanarImage to_planar(const Image& image)
+template <typename T>
+BasicPlanarImage<T> to_planar(const BasicImage<T>& image)
 {
     if (image.empty()) {
-        return PlanarImage();
+        return BasicPlanarImage<T>();
     }
-    PlanarImage planar(image.width(), image.height());
-    const std::uint8_t* in = image.data();
-    std::uint8_t* red = planar.plane(0).data();
-    std::uint8_t* green = planar.plane(1).data();
-    std::uint8_t* blue = planar.plane(2).data();
+    BasicPlanarImage<T> planar(image.width(), image.height());
+    const T* in = image.data();
+    T* red = planar.plane(0).data();
+    T* green = planar.plane(1).data();
+    T* blue = planar.plane(2).data();
     const std::size_t pixels = planar.plane(0).size();
     for (std::size_t i = 0; i < pixels; ++i) {
         red[i] = in[3 * i];
@@ -49,16 +58,17 @@ PlanarImage to_planar(const Image& image)
     return planar;
 }
 
-Image to_interleaved(const PlanarImage& image)
+template <typename T>
+BasicImage<T> to_interleaved(const BasicPlanarImage<T>& image)
 {
     if (image.empty()) {
-        return Image();
+        return BasicImage<T>();
     }
-    Image result(image.width(), image.height());
-    std::uint8_t* out = result.data();
-    const std::uint8_t* red = image.plane(0).data();
-    const std::uint8_t* green = image.plane(1).data();
-    const std::uint8_t* blue = image.plane(2).data();
+    BasicImage<T> result(image.width(), image.height());
+    T* out = result.data();
+    const T* red = image.plane(0).data();
+    const T* green = image.plane(1).data();
+    const T* blue = image.plane(2).data();
     const std::size_t pixels = image.plane(0).size();
     for (std::size_t i = 0; i < pixels; ++i) {
         out[3 * i] = red[i];
@@ -69,55 +79,75 @@ Image to_interleaved(const PlanarImage& image)
 }
 
 // The three planes are read side by side, one value from each per pixel.
-void grayscale(PlanarImage& image)
+template <typename T>
+void grayscale(BasicPlanarImage<T>& image)
 {
     if (image.empty()) {
         return;
     }
-    std::uint8_t* red = image.plane(0).data();
-    std::uint8_t* green = image.plane(1).data();
-    std::uint8_t* blue = image.plane(2).data();
+    T* red = image.plane(0).data();
+    T* green = image.plane(1).data();
+    T* blue = image.plane(2).data();
     const std::size_t pixels = image.plane(0).size();
     for (std::size_t i = 0; i < pixels; ++i) {
-        const std::uint8_t gray =
-            detail::ChannelTraits<std::uint8_t>::average(red[i], green[i], blue[i]);
+        const T gray = ChannelTraits<T>::average(red[i], green[i], blue[i]);
         red[i] = gray;
         green[i] = gray;
         blue[i] = gray;
     }
 }
 
-// Every value gets the same treatment, so the planes can be handled as one block.
-void brightness(PlanarImage& image, int amount)
+// Every value gets the same treatment, so the planes can be handled as one
+// block, by the same function as the interleaved filter. Until v12 the 8-bit
+// version here had a loop of its own that clamped in int, the kind of loop v11
+// measured at less than a third of the speed of the 8-bit arithmetic that is
+// now in brighten_bytes (in v8 the interleaved filter clamped in int as well).
+template <typename T>
+void brightness(BasicPlanarImage<T>& image, int amount)
 {
-    const int step = std::clamp(amount, -255, 255);
-    std::uint8_t* p = image.data();
-    for (std::size_t i = 0, n = image.size(); i < n; ++i) {
-        p[i] = brightened(p[i], step);
+    if constexpr (ChannelTraits<T>::is_8_bit) {
+        brighten_bytes(image.data(), image.size(), amount);
+    } else {
+        brighten_floats(image.data(), image.size(), amount);
     }
 }
 
-void brighten_channel(PlanarImage& image, int channel, int amount)
+template <typename T>
+void brighten_channel(BasicPlanarImage<T>& image, int channel, int amount)
 {
     check_channel(channel);
-    const int step = std::clamp(amount, -255, 255);
-    for (std::uint8_t& value : image.plane(channel)) {
+    const auto step = channel_step<T>(amount);
+    for (T& value : image.plane(channel)) {
         value = brightened(value, step);
     }
 }
 
-void brighten_channel(Image& image, int channel, int amount)
+template <typename T>
+void brighten_channel(BasicImage<T>& image, int channel, int amount)
 {
     check_channel(channel);
-    const int step = std::clamp(amount, -255, 255);
-    // Counts pixels rather than stepping by 3 through the bytes, for the same
+    const auto step = channel_step<T>(amount);
+    // Counts pixels rather than stepping by 3 through the values, for the same
     // reason as grayscale(): a loop with `i += 3` is "uncountable" to Clang and
     // is not vectorized.
-    std::uint8_t* const p = image.data() + channel;
-    const std::size_t pixels = image.size() / Image::channels;
+    T* const p = image.data() + channel;
+    const std::size_t pixels = image.size() / BasicImage<T>::channels;
     for (std::size_t n = 0; n < pixels; ++n) {
-        p[n * Image::channels] = brightened(p[n * Image::channels], step);
+        p[n * BasicImage<T>::channels] = brightened(p[n * BasicImage<T>::channels], step);
     }
 }
+
+template PlanarImage to_planar(const Image&);
+template FloatPlanarImage to_planar(const FloatImage&);
+template Image to_interleaved(const PlanarImage&);
+template FloatImage to_interleaved(const FloatPlanarImage&);
+template void grayscale(PlanarImage&);
+template void grayscale(FloatPlanarImage&);
+template void brightness(PlanarImage&, int);
+template void brightness(FloatPlanarImage&, int);
+template void brighten_channel(PlanarImage&, int, int);
+template void brighten_channel(FloatPlanarImage&, int, int);
+template void brighten_channel(Image&, int, int);
+template void brighten_channel(FloatImage&, int, int);
 
 } // namespace pixelforge

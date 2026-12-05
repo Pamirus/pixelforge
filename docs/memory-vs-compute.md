@@ -90,7 +90,8 @@ starting threads on every call remains the guess to test. Neither was tested.
 ## What was not done
 
 - Only 8-bit brightness and one blur radius at all sizes (radius 5 was only
-  timed on the 4K image in v8). Float images were not run.
+  timed on the 4K image in v8). Float images were not run. *Update (v12): they
+  are now, in [float-images.md](float-images.md).*
 - The L2 size above is from the benchmark's own report (4 MB x 6), not from a
   test of mine. Where the speed falls between 3 and 12.6 MB fits it, nothing more.
   *Correction (v12):* that report gives the efficiency cores' value.

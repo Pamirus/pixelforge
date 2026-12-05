@@ -78,20 +78,23 @@ void brighten_bytes(std::uint8_t* p, std::size_t count, int amount)
     }
 }
 
+void brighten_floats(float* p, std::size_t count, int amount)
+{
+    using Traits = ChannelTraits<float>;
+    // Larger steps change nothing more.
+    const float step = Traits::from_setting(std::clamp(amount, -255, 255));
+    for (std::size_t i = 0; i < count; ++i) {
+        p[i] = std::clamp(p[i] + step, 0.0f, Traits::max);
+    }
+}
+
 template <typename T>
 void brightness(BasicImage<T>& image, int amount)
 {
     if constexpr (ChannelTraits<T>::is_8_bit) {
         brighten_bytes(image.data(), image.size(), amount);
     } else {
-        using Traits = ChannelTraits<T>;
-        // Larger steps change nothing more.
-        const float step = Traits::from_setting(std::clamp(amount, -255, 255));
-        T* p = image.data();
-        const std::size_t size = image.size();
-        for (std::size_t i = 0; i < size; ++i) {
-            p[i] = std::clamp(p[i] + step, 0.0f, Traits::max);
-        }
+        brighten_floats(image.data(), image.size(), amount);
     }
 }
 

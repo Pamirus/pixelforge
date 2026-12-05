@@ -61,16 +61,23 @@ void parallel_chunks(std::size_t count, unsigned threads, Work work)
 }
 
 // The same as brightness(image, amount), grayscale(image) and
-// box_blur_clipped(image, radius) for 8-bit images, on `threads` threads.
-void brightness_parallel(Image& image, int amount, unsigned threads);
-void grayscale_parallel(Image& image, unsigned threads);
-void box_blur_parallel(Image& image, int radius, unsigned threads);
+// box_blur_clipped(image, radius), on `threads` threads. Defined in
+// parallel.cpp for Image and FloatImage (8-bit only until v12).
+template <typename T>
+void brightness_parallel(BasicImage<T>& image, int amount, unsigned threads);
+template <typename T>
+void grayscale_parallel(BasicImage<T>& image, unsigned threads);
+template <typename T>
+void box_blur_parallel(BasicImage<T>& image, int radius, unsigned threads);
 
 // The same on the threads of a pool that was started earlier (thread_pool.hpp),
 // split into pool.size() pieces. v12 compares these with the versions above,
 // which start new threads on every call.
-void brightness_parallel(Image& image, int amount, ThreadPool& pool);
-void grayscale_parallel(Image& image, ThreadPool& pool);
-void box_blur_parallel(Image& image, int radius, ThreadPool& pool);
+template <typename T>
+void brightness_parallel(BasicImage<T>& image, int amount, ThreadPool& pool);
+template <typename T>
+void grayscale_parallel(BasicImage<T>& image, ThreadPool& pool);
+template <typename T>
+void box_blur_parallel(BasicImage<T>& image, int radius, ThreadPool& pool);
 
 } // namespace pixelforge

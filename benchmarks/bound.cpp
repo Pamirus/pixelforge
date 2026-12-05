@@ -8,6 +8,9 @@
 //   bright_u8   the same as brightness for a positive amount, but written in 8 bits:
 //               add, and take 255 if the sum wrapped around
 //   blur r2     box_blur_clipped with radius 2 (25 neighbours per pixel)
+//   *_float     brightness and blur r2 on float images (v12), with a quarter
+//               of the rows, so that each size has the same bytes as the
+//               8-bit image it is compared with
 //
 // Reading the result:
 //   - A filter limited by the memory slows down (fewer bytes per second) when
@@ -29,6 +32,7 @@
 
 namespace {
 
+using pixelforge::FloatImage;
 using pixelforge::Image;
 
 constexpr int width = 1024;
@@ -37,6 +41,16 @@ constexpr int width = 1024;
 void sizes(benchmark::Benchmark* b)
 {
     for (const int rows : {16, 128, 1024, 4096, 16384}) {
+        b->Arg(rows);
+    }
+    b->Unit(benchmark::kMicrosecond);
+}
+
+// The same bytes in float images: a float is four bytes, so a quarter of the
+// rows. 4 rows are 48 KB, 4096 are 50 MB.
+void float_sizes(benchmark::Benchmark* b)
+{
+    for (const int rows : {4, 32, 256, 1024, 4096}) {
         b->Arg(rows);
     }
     b->Unit(benchmark::kMicrosecond);
@@ -115,6 +129,27 @@ void bound_blur_r2(benchmark::State& state)
     state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(image.size() / 3) * 25);
 }
 
+void bound_brightness_float(benchmark::State& state)
+{
+    FloatImage image(width, static_cast<int>(state.range(0)));
+    for (auto _ : state) {
+        pixelforge::brightness(image, 20);
+        benchmark::ClobberMemory();
+    }
+    state.SetBytesProcessed(state.iterations() *
+                            static_cast<std::int64_t>(2 * image.size() * sizeof(float)));
+}
+
+void bound_blur_r2_float(benchmark::State& state)
+{
+    FloatImage image(width, static_cast<int>(state.range(0)));
+    for (auto _ : state) {
+        pixelforge::box_blur_clipped(image, 2);
+        benchmark::ClobberMemory();
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(image.size() / 3) * 25);
+}
+
 } // namespace
 
 BENCHMARK(bound_copy)->Apply(sizes);
@@ -123,3 +158,5 @@ BENCHMARK(bound_brightness)->Apply(sizes);
 BENCHMARK(bound_brightness_minus)->Apply(sizes);
 BENCHMARK(bound_brightness_u8)->Apply(sizes);
 BENCHMARK(bound_blur_r2)->Apply(sizes);
+BENCHMARK(bound_brightness_float)->Apply(float_sizes);
+BENCHMARK(bound_blur_r2_float)->Apply(float_sizes);

@@ -132,3 +132,31 @@ TEST(ThreadPool, FiltersOnAPoolMatchTheSerialFilters)
                   std::vector(expected.data(), expected.data() + expected.size()));
     }
 }
+
+TEST(ThreadPool, FloatFiltersOnAPoolMatchTheSerialFilters)
+{
+    ThreadPool pool(3);
+    const auto values = [](const FloatImage& image) {
+        return std::vector(image.data(), image.data() + image.size());
+    };
+    for (const auto [w, h] : {std::pair{1, 1}, std::pair{17, 13}, std::pair{3, 40}}) {
+        const FloatImage original = to_float(make_pattern(w, h));
+        FloatImage expected = original;
+        FloatImage actual = original;
+        brightness(expected, -70);
+        brightness_parallel(actual, -70, pool);
+        EXPECT_EQ(values(actual), values(expected));
+
+        expected = original;
+        actual = original;
+        grayscale(expected);
+        grayscale_parallel(actual, pool);
+        EXPECT_EQ(values(actual), values(expected));
+
+        expected = original;
+        actual = original;
+        box_blur_clipped(expected, 2);
+        box_blur_parallel(actual, 2, pool);
+        EXPECT_EQ(values(actual), values(expected));
+    }
+}

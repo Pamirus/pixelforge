@@ -15,6 +15,8 @@
 #include <stdexcept>
 #include <vector>
 
+using pixelforge::FloatImage;
+using pixelforge::FloatPlanarImage;
 using pixelforge::Image;
 using pixelforge::PlanarImage;
 
@@ -30,6 +32,11 @@ Image make_test_image(int width, int height)
 }
 
 std::vector<std::uint8_t> pixels(const Image& image)
+{
+    return {image.data(), image.data() + image.size()};
+}
+
+std::vector<float> pixels(const FloatImage& image)
 {
     return {image.data(), image.data() + image.size()};
 }
@@ -167,4 +174,73 @@ TEST(PlanarImage, OperationsOnAnEmptyImageDoNothing)
     pixelforge::brightness(planar, 10);
     pixelforge::brighten_channel(planar, 1, 10);
     EXPECT_TRUE(planar.empty());
+}
+
+// The float layouts (v12). Each value goes through the same arithmetic in both
+// layouts, in the same order, so the results must be equal to the last bit,
+// not only close.
+TEST(FloatPlanarImage, ConversionRoundTripsAndPutsEachChannelInItsPlane)
+{
+    const FloatImage original = pixelforge::to_float(make_test_image(13, 7));
+    const FloatPlanarImage planar = pixelforge::to_planar(original);
+    EXPECT_EQ(planar.width(), 13);
+    EXPECT_EQ(planar.height(), 7);
+    EXPECT_EQ(planar.plane(0)[1], original.data()[3]);
+    EXPECT_EQ(planar.plane(1)[1], original.data()[4]);
+    EXPECT_EQ(planar.plane(2)[1], original.data()[5]);
+    EXPECT_EQ(pixels(pixelforge::to_interleaved(planar)), pixels(original));
+
+    EXPECT_TRUE(pixelforge::to_planar(FloatImage()).empty());
+    EXPECT_TRUE(pixelforge::to_interleaved(FloatPlanarImage()).empty());
+}
+
+TEST(FloatPlanarImage, FiltersMatchTheInterleavedFilters)
+{
+    const FloatImage original = pixelforge::to_float(make_test_image(13, 7));
+
+    FloatImage expected = original;
+    pixelforge::grayscale(expected);
+    FloatPlanarImage planar = pixelforge::to_planar(original);
+    pixelforge::grayscale(planar);
+    EXPECT_EQ(pixels(pixelforge::to_interleaved(planar)), pixels(expected));
+
+    for (const int amount : {-1000, -60, 0, 33, 255, 1000}) {
+        expected = original;
+        pixelforge::brightness(expected, amount);
+        planar = pixelforge::to_planar(original);
+        pixelforge::brightness(planar, amount);
+        EXPECT_EQ(pixels(pixelforge::to_interleaved(planar)), pixels(expected))
+            << "amount " << amount;
+    }
+
+    for (int channel = 0; channel < 3; ++channel) {
+        FloatImage interleaved = original;
+        pixelforge::brighten_channel(interleaved, channel, 40);
+        planar = pixelforge::to_planar(original);
+        pixelforge::brighten_channel(planar, channel, 40);
+        EXPECT_EQ(pixels(pixelforge::to_interleaved(planar)), pixels(interleaved))
+            << "channel " << channel;
+        for (std::size_t i = 0; i < original.size(); ++i) {
+            if (static_cast<int>(i % 3) == channel) {
+                ASSERT_EQ(interleaved.data()[i],
+                          std::min(original.data()[i] + 40.0f / 255.0f, 1.0f))
+                    << i;
+            } else {
+                ASSERT_EQ(interleaved.data()[i], original.data()[i]) << i;
+            }
+        }
+    }
+}
+
+TEST(FloatPlanarImage, BrightenChannelClampsToTheFloatRange)
+{
+    FloatImage image(1, 1);
+    image.data()[0] = 0.9f;
+    pixelforge::brighten_channel(image, 0, 100);
+    EXPECT_EQ(image.data()[0], 1.0f);
+    pixelforge::brighten_channel(image, 0, -1000);
+    EXPECT_EQ(image.data()[0], 0.0f);
+
+    FloatPlanarImage planar(1, 1);
+    EXPECT_THROW(pixelforge::brighten_channel(planar, 3, 1), std::invalid_argument);
 }
