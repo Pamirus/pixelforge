@@ -196,7 +196,10 @@ What the comparison shows:
   `std::swap_ranges(first1, last1, first2)`, which has one exit, in the same
   file (the horizontal flips swap the three values of a pixel with it). The
   Linux build is never timed here, so how much slower the vertical flip is
-  with GCC was not measured.
+  with GCC was not measured. *Update (v12): the vertical flip no longer calls
+  `swap_ranges`. Inlined into the command line's `FlipVertical` class, Clang
+  too swapped one byte at a time (README, v11 update), so the rows are now
+  swapped in 64-byte pieces with `std::memcpy`.*
 - **GCC vectorizes the 8-bit rotation and Clang does not.** It is "versioned
   for aliasing" (a run-time check that source and result do not overlap) and
   collects the bytes of a column one by one into vector lanes (20 `ld1`

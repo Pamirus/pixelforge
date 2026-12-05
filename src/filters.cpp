@@ -7,11 +7,13 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <format>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #if defined(__ARM_NEON)
@@ -250,11 +252,45 @@ void flip_horizontal_blocked(BasicImageView<T> view)
     }
 }
 
+namespace {
+
+// Swaps two ranges of `count` bytes that do not overlap, 64 bytes at a time
+// through a local array. A std::memcpy of a fixed size becomes vector loads
+// and stores, and memcpy's ranges are not allowed to overlap, so the compiler
+// does not have to check whether they do.
+void swap_bytes(std::byte* a, std::byte* b, std::size_t count)
+{
+    constexpr std::size_t piece = 64;
+    std::size_t i = 0;
+    for (; i + piece <= count; i += piece) {
+        std::byte held[piece];
+        std::memcpy(held, a + i, piece);
+        std::memcpy(a + i, b + i, piece);
+        std::memcpy(b + i, held, piece);
+    }
+    for (; i < count; ++i) {
+        std::swap(a[i], b[i]);
+    }
+}
+
+} // namespace
+
+// Until v12 the rows were swapped with std::ranges::swap_ranges. The function
+// on its own was vectorized: it checked for every pair of rows whether they
+// overlap, and they never do. But where the compiler inlined it into a caller
+// that built the view from a whole image, such as FlipVertical::apply, which
+// the command line uses, it made one check for all the rows together; that
+// check failed on a 4K image, and every byte was swapped on its own: 10 to 20
+// ms instead of about 1 ms. Found in v12 by the tag history, which times the
+// command line's filter classes rather than the functions (docs/history). GCC
+// did not vectorize swap_ranges at all (docs/vectorization.md). Swapping in
+// fixed pieces leaves the compiler nothing to check, in both places.
 template <typename T>
 void flip_vertical(BasicImageView<T> view)
 {
     for (int top = 0, bottom = view.height() - 1; top < bottom; ++top, --bottom) {
-        std::ranges::swap_ranges(view.row(top), view.row(bottom));
+        const std::span<std::byte> upper = std::as_writable_bytes(view.row(top));
+        swap_bytes(upper.data(), std::as_writable_bytes(view.row(bottom)).data(), upper.size());
     }
 }
 
