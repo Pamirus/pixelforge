@@ -259,8 +259,9 @@ void flip_vertical(BasicImageView<T> view)
 }
 
 // Column x of the image, read from the bottom up, becomes row x of the result.
+// The v3 code, unchanged.
 template <typename T>
-BasicImage<T> rotate_90(const BasicImage<T>& image)
+BasicImage<T> rotate_90_by_columns(const BasicImage<T>& image)
 {
     if (image.empty()) {
         return BasicImage<T>();
@@ -276,6 +277,105 @@ BasicImage<T> rotate_90(const BasicImage<T>& image)
         }
     }
     return rotated;
+}
+
+// The pixel at (x, y) of the image goes to (height - 1 - y, x) of the result.
+// The two versions below differ from each other only in the order in which
+// they visit the pixels. Both copy a pixel and step two offsets held in local
+// variables, so their inner loops have the same few instructions.
+//
+// The v3 loop above has more: it calls image.row() for every pixel, and after
+// every pixel it reads the image's data pointer and size back from memory.
+// The pixel is copied as raw bytes (for float too: the assembly copies the
+// three values with integer loads and stores, as a memmove does), and a byte
+// store may change any object, the image's own members included, so the
+// compiler cannot keep them in registers: the aliasing problem v9 and v10 also
+// had. Local variables whose addresses are never taken cannot be changed by
+// such a store. Even with the image in the fastest cache, the v3 loop takes
+// 2.3 times as long per pixel (v12, README).
+
+// Row y of the image, from left to right, becomes column height - 1 - y of the
+// result, from top to bottom: the reads are in order and the writes are a
+// whole row of the result apart.
+template <typename T>
+BasicImage<T> rotate_90_by_rows(const BasicImage<T>& image)
+{
+    if (image.empty()) {
+        return BasicImage<T>();
+    }
+    constexpr std::size_t channels = BasicImage<T>::channels;
+    const auto width = static_cast<std::size_t>(image.width());
+    const auto height = static_cast<std::size_t>(image.height());
+    BasicImage<T> rotated(image.height(), image.width());
+    const T* const source = image.data();
+    T* const target = rotated.data();
+    for (std::size_t y = 0; y < height; ++y) {
+        std::size_t from = y * width * channels;
+        std::size_t to = (height - 1 - y) * channels;
+        for (std::size_t x = 0; x < width; ++x) {
+            std::copy_n(source + from, channels, target + to);
+            from += channels;
+            to += height * channels;
+        }
+    }
+    return rotated;
+}
+
+// The image is cut into blocks of tile × tile pixels, and each block is turned
+// before the next one is started. Inside a block the order is that of
+// rotate_90_by_columns: each row of the result is written from left to right
+// from a column of the block, read from the bottom up. A block of the image
+// touches only `tile` rows of it, so when the block is small enough, the
+// memory those rows are in stays in the cache from one column to the next.
+// With one block for the whole image (tile at least the width and the
+// height), the order is the same as rotate_90_by_columns.
+template <typename T>
+BasicImage<T> rotate_90_tiled(const BasicImage<T>& image, int tile)
+{
+    if (tile < 1) {
+        throw std::invalid_argument("rotation tile must be at least 1 pixel");
+    }
+    if (image.empty()) {
+        return BasicImage<T>();
+    }
+    constexpr std::size_t channels = BasicImage<T>::channels;
+    const auto width = static_cast<std::size_t>(image.width());
+    const auto height = static_cast<std::size_t>(image.height());
+    const auto step = static_cast<std::size_t>(tile);
+    BasicImage<T> rotated(image.height(), image.width());
+    const T* const source = image.data();
+    T* const target = rotated.data();
+    for (std::size_t x0 = 0; x0 < width; x0 += std::min(step, width - x0)) {
+        const std::size_t x1 = x0 + std::min(step, width - x0);
+        // The image's rows from the bottom up, so that each row of the result
+        // is written from left to right. y1 is one past the block's last row.
+        for (std::size_t y1 = height; y1 > 0; y1 -= std::min(step, y1)) {
+            const std::size_t rows = std::min(step, y1);
+            for (std::size_t x = x0; x < x1; ++x) {
+                // Offsets, not pointers: after the block's top row `from`
+                // goes below 0, which is defined for an unsigned number
+                // (it wraps) but would be undefined for a pointer.
+                std::size_t from = ((y1 - 1) * width + x) * channels;
+                std::size_t to = (x * height + (height - y1)) * channels;
+                for (std::size_t n = 0; n < rows; ++n) {
+                    std::copy_n(source + from, channels, target + to);
+                    from -= width * channels;
+                    to += channels;
+                }
+            }
+        }
+    }
+    return rotated;
+}
+
+// Blocks of 16 × 16 pixels. Measured in v12 on a 3840 × 2160 image: 5.2 ms
+// for 8-bit pixels against 13.6 ms for the v3 loop and 9.8 ms for the new
+// loop in the v3 order; blocks of 8 to 128 pixels were within 15% of each
+// other, and for float 32 and 64 were a little faster than 16 (README, v3).
+template <typename T>
+BasicImage<T> rotate_90(const BasicImage<T>& image)
+{
+    return rotate_90_tiled(image, 16);
 }
 
 // The simplest version: every neighbour is visited, and checked against the
@@ -573,6 +673,12 @@ template void flip_vertical(ImageView);
 template void flip_vertical(FloatImageView);
 template Image rotate_90(const Image&);
 template FloatImage rotate_90(const FloatImage&);
+template Image rotate_90_by_columns(const Image&);
+template FloatImage rotate_90_by_columns(const FloatImage&);
+template Image rotate_90_by_rows(const Image&);
+template FloatImage rotate_90_by_rows(const FloatImage&);
+template Image rotate_90_tiled(const Image&, int);
+template FloatImage rotate_90_tiled(const FloatImage&, int);
 template void box_blur(Image&, int);
 template void box_blur(FloatImage&, int);
 template void box_blur_clipped(Image&, int);

@@ -141,6 +141,6 @@ other work and have to wait until Pamir can close everything else.
 - [ ] Re-measure the tag history and the thread and histogram tables *(quiet machine)*
 - [x] Read GCC's vectorization report as well as Clang's
 - [x] Run the layout, memory-bound and thread experiments on `float` images
-- [ ] Re-measure the rotation's access order
+- [x] Re-measure the rotation's access order
 - [ ] Put more filters into the tag history
 - [ ] README row, tag `v12`

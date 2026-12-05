@@ -117,9 +117,29 @@ void flip_horizontal_blocked(BasicImage<T>& image)
 }
 
 // The image turned 90 degrees clockwise. Width and height swap, so the result
-// is a new image; the original is not changed.
+// is a new image; the original is not changed. Since v12 it works in blocks of
+// 16 × 16 pixels (rotate_90_tiled below), which keeps the rows it reads in the
+// cache; that made it 2.6 times faster on an 8-bit 4K image.
 template <typename T>
 [[nodiscard]] BasicImage<T> rotate_90(const BasicImage<T>& image);
+
+// The same rotation, with the pixels visited in other orders (v12, for
+// benchmarks/rotation.cpp); all give the same result as rotate_90.
+//
+//   rotate_90_by_columns  each row of the result from one column of the image,
+//                         so consecutive reads are a row of the image apart
+//                         (the v3 version)
+//   rotate_90_by_rows     each row of the image into one column of the result,
+//                         so consecutive writes are a row of the result apart
+//   rotate_90_tiled       in blocks of tile × tile pixels, each block turned
+//                         before the next; throws std::invalid_argument if
+//                         tile < 1
+template <typename T>
+[[nodiscard]] BasicImage<T> rotate_90_by_columns(const BasicImage<T>& image);
+template <typename T>
+[[nodiscard]] BasicImage<T> rotate_90_by_rows(const BasicImage<T>& image);
+template <typename T>
+[[nodiscard]] BasicImage<T> rotate_90_tiled(const BasicImage<T>& image, int tile);
 
 // A box blur: every channel of every pixel becomes the average of the same
 // channel in the k × k pixels around it, where k = 2 * radius + 1. Radius 1

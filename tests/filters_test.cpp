@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
@@ -330,6 +331,37 @@ TEST(Filters, FourRotationsGiveTheOriginal)
     }
     EXPECT_EQ(image.height(), 5);
     EXPECT_EQ(pixels(image), pixels(original));
+}
+
+// The three orders of v12 must give the v3 result for every shape: tiles that
+// divide the image, tiles that leave a part block on the right and at the
+// bottom, a tile of one pixel and tiles larger than the image.
+TEST(Filters, EveryRotationOrderGivesTheSameImage)
+{
+    for (const auto [w, h] : {std::pair{1, 1}, std::pair{7, 5}, std::pair{5, 7},
+                              std::pair{32, 16}, std::pair{33, 17}, std::pair{100, 3}}) {
+        const Image image = make_test_image(w, h);
+        const Image expected = pixelforge::rotate_90_by_columns(image);
+        EXPECT_EQ(pixels(pixelforge::rotate_90(image)), pixels(expected));
+        EXPECT_EQ(pixels(pixelforge::rotate_90_by_rows(image)), pixels(expected));
+        for (const int tile : {1, 2, 3, 4, 8, 16, 1000, std::numeric_limits<int>::max()}) {
+            const Image tiled = pixelforge::rotate_90_tiled(image, tile);
+            EXPECT_EQ(tiled.width(), h);
+            EXPECT_EQ(tiled.height(), w);
+            EXPECT_EQ(pixels(tiled), pixels(expected)) << w << " x " << h << ", tile " << tile;
+        }
+
+        const pixelforge::FloatImage floats = pixelforge::to_float(image);
+        const pixelforge::FloatImage float_expected = pixelforge::rotate_90_by_columns(floats);
+        const pixelforge::FloatImage float_tiled = pixelforge::rotate_90_tiled(floats, 4);
+        EXPECT_TRUE(std::equal(float_tiled.data(), float_tiled.data() + float_tiled.size(),
+                               float_expected.data(),
+                               float_expected.data() + float_expected.size()));
+    }
+    EXPECT_TRUE(pixelforge::rotate_90_tiled(Image(), 8).empty());
+    EXPECT_TRUE(pixelforge::rotate_90_by_rows(Image()).empty());
+    const Image one(1, 1);
+    EXPECT_THROW(static_cast<void>(pixelforge::rotate_90_tiled(one, 0)), std::invalid_argument);
 }
 
 // Every width around the block size (16 pixels) and the point where two
