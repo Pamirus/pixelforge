@@ -6,7 +6,23 @@ A small command-line photo filter program, and a lab for measuring what modern C
 
 pixelforge loads a photo, applies filters such as grayscale, brightness, blur or threshold, and saves the result. The program is rewritten in stages. It starts as plain C with `malloc` and `free`, then moves through RAII, move semantics, views, templates, concepts, data layout, parallelism and lazy evaluation. Each stage gets a git tag (`v0`, `v1`, …) and a benchmark, so any two stages can be compared.
 
-**Status:** v0 (the C baseline), v1 (an `Image` class built on RAII), v2 (copying versus moving), v3 (views, flips and rotation), v4 (templates for 8-bit and `float` pixels, box blur) and v5 (work moved to compile time) and v6 (concepts, compared with `std::enable_if`) and v7 (four ways to choose a filter, plus sharpen and Sobel) and v8 (memory layout and the vectorization report) and v9 (loops against STL algorithms and ranges, lazy filter chains) and v10 (threads, a data race, a filter factory and a decorator) and v11 (a script that measures every tag, memory- against compute-bound, a note on GPUs) are done. All stages of the plan are complete; the final write-up is in [docs/summary.md](docs/summary.md). The plan is in [docs/ROADMAP.md](docs/ROADMAP.md).
+**Status:** all stages are done, v0 to v12:
+
+- v0: the C baseline
+- v1: an `Image` class built on RAII
+- v2: copying versus moving
+- v3: views, flips and rotation
+- v4: templates for 8-bit and `float` pixels, box blur
+- v5: work moved to compile time
+- v6: concepts, compared with `std::enable_if`
+- v7: four ways to choose a filter, plus sharpen and Sobel
+- v8: memory layout and the vectorization report
+- v9: loops against STL algorithms and ranges, lazy filter chains
+- v10: threads, a data race, a filter factory and a decorator
+- v11: a script that measures every tag, memory- against compute-bound, a note on GPUs
+- v12: the questions v11 left open; the first stage that made the program itself faster, by 2.4 to 9.9 times
+
+The final write-up is in [docs/summary.md](docs/summary.md), the plan in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Usage
 
@@ -60,25 +76,25 @@ Machine: Apple A18 Pro (6 cores, 8 GB), Apple Clang 21, Release build (`-O3`). O
 
 ### Filters
 
-Time for one filter pass over the 3840 × 2160 photo (24.9 MB in memory):
+Time for one filter pass over the 3840 × 2160 photo (24.9 MB in memory), every tag built and timed in one session:
 
 ```sh
-build/baseline_c/pixelforge_c_bench images/cat-4k.jpg 200   # v0
-build/benchmarks/pixelforge_bench images/cat-4k.jpg 200      # v1 and later, built from that tag
+tools/bench_tags.py --tags v0 v1 v4 v12 --out /tmp/history
 ```
 
 | Tag | Version | Grayscale | Brightness |
 |---|---|---|---|
-| v0 | C, `malloc`/`free` | 6.3 ms | 3.0 ms |
-| v1 | C++ `Image` class: RAII, `std::vector`, exceptions | 6.1 ms | 2.5 ms |
-| v4 | The same filters as templates for 8-bit and `float` pixels | 6.2 ms | 2.5 ms |
+| v0 | C, `malloc`/`free` | 4.29 ms | 2.34 ms |
+| v1 | C++ `Image` class: RAII, `std::vector`, exceptions | 4.29 ms | 1.82 ms |
+| v4 | The same filters as templates for 8-bit and `float` pixels | 4.52 ms | 1.82 ms |
+| v12 | A grayscale loop that counts pixels; brightness in 8-bit arithmetic | 1.10 ms | 0.41 ms |
 
-Each benchmark run times 200 passes and reports their median. The three benchmarks were run one after the other, three times each, on 2026-11-20; the table shows the middle of the three medians. Another program kept one of the six cores busy throughout, and every row was 35 to 55% slower than on 2026-11-16, when v0 and v1 took 4.1 ms each for grayscale and 2.2 and 1.8 ms for brightness. The rows kept the same order. v2 and v3 did not change these two filters, so they have no rows here.
+The middle of three rounds of 30 passes, taken from the tag history of 2026-12-30 (all tags and the state of the machine are in the [v11 section](#measurement-v11)). The tags without a row did not make these two filters faster or slower. The first version of this table, measured on 2026-11-20 while another program kept one core busy, had 6.3, 6.1 and 6.2 ms for grayscale and 3.0, 2.5 and 2.5 ms for brightness in v0, v1 and v4: slower, but in the same order.
 
 - **Grayscale** is the same in C and C++. Keeping the pixels in a class with a `std::vector` costs nothing measurable.
 - **The v4 templates** cost nothing either. For 8-bit pixels the compiler turns them into exactly the same machine code as the v1 functions, instruction for instruction, so the v4 row differs from the v1 row only by noise.
-- **Brightness** was 16 to 22% faster in C++ in every round. Both versions process 16 bytes at a time, but their inner loops differ. In C++, `std::clamp(v, 0, 255)` becomes four max and four min instructions for each 16 bytes, on vectors of four 32-bit numbers (the bytes are widened first; this sentence first said one max and one min, which the assembly does not show, see [docs/memory-vs-compute.md](docs/memory-vs-compute.md)). In C, the two `if`s in `clamp_to_byte` become a mask and extra shuffle steps: 23 instructions per 16 bytes instead of 19. That is the likely cause, and it comes from the code the compiler chose, not from the language. Stage v9 compares assembly in detail.
-- **Grayscale takes more than twice as long as brightness**, although both touch the same 24.9 MB. The compiler did not vectorize the grayscale loop: it handles one 3-byte pixel per turn, while the brightness loop works on 16 bytes at a time. Stage v8 looks into why.
+- **Brightness** was 16 to 22% faster in C++ in every round of the first measurement, and 22% in this one. Both versions process 16 bytes at a time, but their inner loops differ. In C++, `std::clamp(v, 0, 255)` becomes four max and four min instructions for each 16 bytes, on vectors of four 32-bit numbers (the bytes are widened first; this sentence first said one max and one min, which the assembly does not show, see [docs/memory-vs-compute.md](docs/memory-vs-compute.md)). In C, the two `if`s in `clamp_to_byte` become a mask and extra shuffle steps: 23 instructions per 16 bytes instead of 19. That is the likely cause, and it comes from the code the compiler chose, not from the language. Stage v9 compares assembly in detail.
+- **Grayscale takes more than twice as long as brightness**, although both touch the same 24.9 MB. The compiler did not vectorize the grayscale loop: it handles one 3-byte pixel per turn, while the brightness loop works on 16 bytes at a time. Stage v8 looks into why, and v12 fixes it.
 
 ### Copying versus moving (v2)
 
@@ -443,7 +459,7 @@ The histogram, from the v10 program (its code has not changed since); the serial
 
 [tools/bench_tags.py](tools/bench_tags.py) builds every tag in its own directory and times grayscale and brightness at each, three rounds one after the other; the result is in [docs/history/](docs/history/history.csv), with the chart [history.svg](docs/history/history.svg). Measured on 2026-11-23 on a busy machine (`godot` and `cpptools` used most of a core before every round): from v0 to v10 nothing real changed for these two filters. The lowest rounds go from 9.7 to 8.9 ms for grayscale and from 4.3 to 3.6 ms for brightness. The middle values of v7 to v10 are higher (12 to 13 ms for grayscale) but come with spreads from 9 to 13 ms, which I take for noise from the busy machine and did not confirm on a quiet one (*update (v12): confirmed, see below*). The C++ rewrite costs nothing against C: 9.8 against 10.0 ms for grayscale. Only these two filters are in the history, because only these two were timed by the program of every tag. *Update (v12): the history now has six filters, and the files in docs/history/ hold that later measurement; the numbers in this paragraph are from the first one. See below.*
 
-**Update (v12): more filters in the history.** `pixelforge_bench` exists at every tag but times only grayscale and brightness, and changing it would change the old tags. So [tools/history_bench.cpp](tools/history_bench.cpp) times the flips, the rotation and the blur: `bench_tags.py` copies today's file into the sources of each tag from v3 on (the blur from v4, where it appeared) and links it against that tag's library. It calls the command line's filter classes, whose interface has not changed since v3, so each tag is timed doing what its `--flip-vertical`, `--rotate` or `--blur 2` did. `main` is the code of this commit. First measured on 2026-12-05 on a busy machine, and again on 2026-12-30 (06:12 to 06:15) on a much quieter one: `wait_idle` saw quiet before the start, but services of macOS (indexing, photo analysis) used up to one core for part of the time, mostly in the last of the three rounds. The table and the charts are from the second measurement: the middle of three rounds of 30 runs on `images/cat-4k.jpg`, in milliseconds; charts in [history.svg](docs/history/history.svg), [history-geometry.svg](docs/history/history-geometry.svg) and [history-blur.svg](docs/history/history-blur.svg):
+**Update (v12): more filters in the history.** `pixelforge_bench` exists at every tag but times only grayscale and brightness, and changing it would change the old tags. So [tools/history_bench.cpp](tools/history_bench.cpp) times the flips, the rotation and the blur: `bench_tags.py` copies today's file into the sources of each tag from v3 on (the blur from v4, where it appeared) and links it against that tag's library. It calls the command line's filter classes, whose interface has not changed since v3, so each tag is timed doing what its `--flip-vertical`, `--rotate` or `--blur 2` did. `main` is the code that became v12. First measured on 2026-12-05 on a busy machine, and again on 2026-12-30 (06:12 to 06:15) on a much quieter one: `wait_idle` saw quiet before the start, but services of macOS (indexing, photo analysis) used up to one core for part of the time, mostly in the last of the three rounds. The table and the charts are from the second measurement: the middle of three rounds of 30 runs on `images/cat-4k.jpg`, in milliseconds; charts in [history.svg](docs/history/history.svg), [history-geometry.svg](docs/history/history-geometry.svg) and [history-blur.svg](docs/history/history-blur.svg):
 
 | Filter | Earlier tags, lowest to highest middle value | v11 | main | v11 / main | The same on 2026-12-05 |
 |---|---|---|---|---|---|
@@ -461,6 +477,25 @@ The histogram, from the v10 program (its code has not changed since); the serial
 - The v12 gains for the flips, the rotation and the blur come from the NEON flip, the blocked rotation and the running-sum blur, each described in its section above; the blur gains least at radius 2, where the window is small.
 
 [docs/memory-vs-compute.md](docs/memory-vs-compute.md) tests whether a filter is limited by the memory or by the instructions, by running it on images from 48 KB to 50 MB. The blur is limited by the arithmetic, at 1.6 to 1.9 billion neighbour pixels a second at every size. The roadmap guessed that brightness is limited by the memory, and that was wrong for the library's brightness: it runs at the same 18 GiB/s in the cache and out of it, a third of what a copy reaches, because its clamp works on four 32-bit numbers per instruction. Written with 8-bit arithmetic it is 3.6 times faster and is then limited by the memory. *Update (v12): on `float` images brightness is limited by its instructions while the image is in a cache and by the memory when it is not, and the blur stays compute-bound ([docs/float-images.md](docs/float-images.md)).* [docs/gpu-notes.md](docs/gpu-notes.md) is a note, with no GPU code, on which filters would map to a GPU.
+
+### Follow-ups (v12)
+
+v11 ended with a list of open points, and v12 worked through it. The details are in the sections above, each marked *Update (v12)*. Six changes went into the program; the times are from the tag history, in milliseconds:
+
+| Filter | What changed | v11 | v12 | Faster |
+|---|---|---|---|---|
+| Grayscale | The loop counts pixels, so Clang can vectorize it; the average is a multiplication and a shift | 4.54 | 1.10 | 4.1 times |
+| Brightness | Saturating arithmetic on bytes, not on `int` | 1.84 | 0.41 | 4.5 times |
+| Horizontal flip | NEON instructions that reverse 16 pixels at a time (on ARM) | 4.15 | 0.49 | 8.6 times |
+| Vertical flip | Rows are swapped through a 64-byte buffer, which needs no overlap check | 4.52 | 0.46 | 9.9 times |
+| Rotation | 16 × 16 blocks, and no pointer read again after every pixel | 11.5 | 4.75 | 2.4 times |
+| Box blur, radius 2 | Running sums; the time no longer depends on the radius | 169 | 21.6 | 7.8 times |
+
+- **Four slow loops had the same kind of cause: the compiler could not rule out that a store to the pixels changes something the loop still has to read.** v10's worker threads, the lazy chain in place, v3's rotation and the command line's vertical flip were all slowed down by it. The source code of each looked fine; the assembly or a measurement showed it.
+- **Three explanations from earlier stages were wrong or half right.** Starting threads was not what made v10's filters slower with threads; most of v8's gain from the planar layout for grayscale was the loop, not the layout; and the order of the reads explains about half of the slow rotation.
+- **Measuring again on a quieter machine changed ratios as well as times:** the blur's gain is 7.8 times, not 3.6, and atomic counters cost up to 33 times, not 16.
+
+What is still open is listed in [docs/summary.md](docs/summary.md).
 
 ## Third-party code
 

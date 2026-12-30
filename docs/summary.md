@@ -4,10 +4,12 @@ pixelforge is a small photo filter program rewritten in twelve stages (v0 to
 v11, see [ROADMAP.md](ROADMAP.md)) to find out what modern C++ techniques cost
 on a real image: 3840 × 2160 pixels, 24.9 MB. Each stage added a technique, a
 test and a benchmark; the numbers are in the [README](../README.md) and the
-longer notes in this folder. Everything was measured on one machine (Apple A18
-Pro, six cores, Apple Clang 21, Release build) and, unless said, on a machine
-that was not quiet. This page collects the results and, as important, the
-places where the first idea was wrong.
+longer notes in this folder. A last stage, v12, went back to what the first
+version of this page called open or could not explain; its answers are included
+here. Everything was measured on one machine (Apple A18 Pro, six cores, Apple
+Clang 21, Release build) and, unless said, on a machine that was not quiet. This
+page collects the results and, as important, the places where the first idea was
+wrong.
 
 ## What the stages showed
 
@@ -24,6 +26,11 @@ places where the first idea was wrong.
 | v9 | Zero-cost abstraction | Raw loop, `std::transform` and ranges compile to the same loop. A lazy expression-template chain equals three in-place passes and beats a new image per step by 1.7 times. |
 | v10 | Threads and patterns | Only the blur scales with threads (2.8 times on six). A racy histogram loses counts; atomic counters are up to 16 times slower than serial; private counters are 2.6 times faster. |
 | v11 | Across the tags; memory against arithmetic | Nothing real changed in two filters from v0 to v10. The blur is compute-bound; brightness is limited by its instructions, not by the memory. |
+| v12 | What v11 left open | Six filters of the command line are 2.4 to 9.9 times faster than in v11; no stage from v4 to v11 had changed what they run. Four slow loops had the same kind of cause: the compiler could not rule out that a store to the pixels changes something the loop still has to read. |
+
+The rows describe each stage as it was measured then. On a quieter machine
+(v12) the atomic counters of v10 were up to 33 times slower than the serial
+version, and the private ones 2.9 times faster.
 
 ## Guesses that turned out wrong, or weaker than I wrote
 
@@ -41,19 +48,28 @@ expectation, and a later measurement or a look at the assembly changed it.
    the README.
 3. **"Cores sharing the memory slow brightness down with threads"** (v10). In
    the light of 1, this guess is weaker too. Starting threads on every call is the
-   other guess; neither was tested.
+   other guess; neither was tested. *v12: both were wrong.* Starting threads
+   costs 22 to 74 µs, the slowdown was about 4 ms. The loops on the worker
+   threads were not vectorized: a byte store may change the pointer captured by
+   the lambda, so it was read again after every byte.
 4. **"Grayscale is slow because of the interleaved layout"** (v8 as first
    stated). The compiler's report says the loop is *uncountable*: the counter
    steps by 3 and could wrap. A test function that counts pixels instead is
    vectorized. The layout still matters (planar was 2.4 times faster), but the
    loop shape was the first obstacle. ([vectorization.md](vectorization.md))
+   *v12: counting pixels in the library took the interleaved filter from 6.52
+   to 1.82 ms and the planar one from 3.08 to 1.50, so most of the gap was the
+   loop. GCC vectorizes loops that step by 3, so this is a limit of Clang.*
 5. **"The horizontal flip is 15 times slower, because of the access pattern"**
    (v3). Half right: 8.6 times in a later run, so "roughly 8 to 15"; and the
    access pattern is not the cause, since a plain copy of the same bytes takes
    1 ms. The flip is limited by its byte-wise instructions. A flip written
-   with vector instructions was not tried.
+   with vector instructions was not tried. *v12: with NEON it takes 0.65 ms
+   instead of 6.18, about as long as a copy.*
 6. **"One pass should beat three passes"** (v9). The lazy chain tied with
-   three in-place passes (5.81 against 5.84 ms). I do not know why.
+   three in-place passes (5.81 against 5.84 ms). I do not know why. *v12: both
+   were limited by the `int` clamp, so saving memory traffic did not show. With
+   8-bit arithmetic one pass is 2.2 to 2.6 times faster on a 99.5 MB image.*
 7. **The first lazy chain was four times slower than the passes it should
    beat.** A store through `uint8_t*` may change any object, so the compiler
    read the source pointer and the filters again after every store and did not
@@ -61,42 +77,57 @@ expectation, and a later measurement or a look at the assembly changed it.
 8. **False sharing and the flat image** (v10). The bad counter layout is slow
    on the noisy image, as expected, and *fast* on the flat one, where I
    expected the worst fight over a cache line. Unexplained; I did not invent a
-   reason.
+   reason. *v12: what matters is whether a thread adds to the same counter again
+   and again. The likely reason is that a core reads its own last store back
+   without waiting for the cache line; the measurements fit, but I have no
+   hardware counters to show it.*
 9. **The plan said OpenMP.** Apple Clang has none, and libomp is not installed
    here, so the threads are `std::thread`.
 10. **The v7 dispatch gaps at 4K (about 10%)** were attributed to the compiler
     seeing the loops or not. That was a guess and the assembly was never
     compared.
+11. **"The vertical flip is 15 times faster than the horizontal one"** (v3).
+    True for the function called on its own. The command line called it through
+    a class, where the compiler swapped one byte at a time, so `--flip-vertical`
+    was about as slow as `--flip-horizontal` at every tag until v12.
+12. **"The rotation is slow because it reads columns"** (v3). Half right. The
+    order costs about half of the time; the rest was a loop that read the
+    image's pointer and size again after every pixel. (v12)
+13. **"Most conclusions are ratios that I expect to survive"** a quiet machine
+    (the first version of this page). Most of the repeated ones did. The blur's
+    gain from v11 to v12 did not (7.8 times, not 3.6), nor the cost of atomic
+    counters (33 times, not 16) or of false sharing (9.1, not 6.7). The rise of
+    v7 to v10 in the first tag history was noise.
 
 ## What is open
 
-- **Brightness written in 8-bit arithmetic** (with `uqadd` and `uqsub`, so
-  negative amounts work too) would make the library's own filter 3.6 times
-  faster on this machine. It is the clearest next change, and it was not made
-  because it was outside the stage's question.
-- **A grayscale loop that counts pixels** vectorizes in a test function; it was
-  not put into the library or timed.
-- **A flip with NEON reverse instructions**, a **thread pool** instead of new
-  threads per call, a **blur with a running sum** or in two passes: not tried.
-- **A quiet machine.** Almost every measurement was taken with `cpptools` or
-  `godot` using most of a core. Most conclusions are ratios that I expect to
-  survive, but the v7 to v10 rise in the tag history, and every gap of less
-  than 10 to 30%, should be repeated on a quiet machine.
-- **GCC.** Only Clang's remarks and assembly were read, apart from the v6 error
-  messages. The CI builds with GCC and passes the tests; nothing about its code
-  was measured.
-- **`float` images** were measured for the blur (v4 and v8), but not in the layout,
-  flip, memory-against-compute, thread and histogram experiments.
-- **The rotation** is still explained by its access order only because v3
-  said so; it was not re-measured.
-- **The history** has two filters, because only those two are timed by the
-  program that exists at every tag.
+- **Quiet measurements of the rest.** v12 repeated the tag history and the
+  thread and histogram tables, and measured the rotation, on a quieter machine.
+  The layout, abstraction, lazy-chain, gray-level and `float` tables are still
+  from a busy one, so gaps of less than 10 to 30% in them mean little.
+- **The position of the code.** v5's blur is a quarter faster than that of the
+  other tags with the same instructions as v6, 4 bytes away. I think the position
+  of the loop is the reason, but I did not move the function to test it.
+- **The v7 dispatch gaps at 4K** (10 above) may be the same effect. Not checked.
+- **Two threads on the flat image.** The false-sharing layout costs 2.6 times
+  there, more than on six threads (1.7). The gray-level table was not repeated.
+- **Two random gray levels** are the slowest case for one thread. My guess is
+  the prediction of whether a load depends on an earlier store; not tested.
+- **The cache line.** The private counters are aligned to 64 bytes, but macOS
+  reports lines of 128 bytes on this machine. Two threads' counters can still
+  meet in one line at the edges; not measured.
+- **GCC's speed.** v12 read GCC's vectorization report next to Clang's
+  ([vectorization.md](vectorization.md)), but no code built with GCC was timed.
+- **More speed.** `threshold` is still not vectorized by Clang, the rotation
+  has no NEON version, and the blur spends its time, I guess, on one 64-bit
+  division per channel. None of these was tried.
 
 ## How it was checked
 
-196 tests (Google Test, including the command-line tests), run on Ubuntu with GCC and on macOS with Apple
-Clang by GitHub Actions at every commit, and locally also under AddressSanitizer
-and UndefinedBehaviorSanitizer. The parallel filters and the histograms were
-also run under ThreadSanitizer, which reports the deliberately racy histogram
-and nothing else. Benchmarks use Google Benchmark with random interleaving, the
-middle of three runs, and note the state of the machine.
+219 tests (Google Test, including the command-line tests), run on Ubuntu with
+GCC and on macOS with Apple Clang by GitHub Actions at every commit, and locally
+also under AddressSanitizer and UndefinedBehaviorSanitizer. The parallel filters
+and the histograms were also run under ThreadSanitizer, which reports the
+deliberately racy histogram and nothing else. Benchmarks use Google Benchmark
+with random interleaving, the middle of three runs, and note the state of the
+machine.

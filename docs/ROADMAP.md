@@ -1,6 +1,6 @@
 # Roadmap
 
-pixelforge was built in twelve stages (v0 to v11), and v12 collects the follow-ups. Each stage applies one group of C++ ideas to the same program, ends with a git tag (`v0` … `v11`), and adds a row to the results table in the README. Every stage stays tagged, so any two of them can be checked out and benchmarked against each other.
+pixelforge was built in twelve stages (v0 to v11), and v12 collects the follow-ups. Each stage applies one group of C++ ideas to the same program, ends with a git tag (`v0` … `v12`), and adds a row to the results table in the README. Every stage stays tagged, so any two of them can be checked out and benchmarked against each other.
 
 ## How the work is done
 
@@ -143,4 +143,4 @@ other work and have to wait until Pamir can close everything else.
 - [x] Run the layout, memory-bound and thread experiments on `float` images
 - [x] Re-measure the rotation's access order
 - [x] Put more filters into the tag history
-- [ ] README row, tag `v12`
+- [x] README row, tag `v12`
