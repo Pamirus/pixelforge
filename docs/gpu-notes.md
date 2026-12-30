@@ -63,11 +63,11 @@ the usual remedy is to go through a tile in shared memory. (Guess.)
 
 Counting gray levels is a reduction: thousands of threads add to 256 counters.
 This project measured the same problem on the CPU: shared atomic counters were
-up to 16 times slower than one thread (v10), and private counters per thread,
-merged at the end, were fastest. The same lesson would apply, with the same
-remedy in a different form: private counters per block in shared memory, merged
-into the global ones at the end. (The remedy is a guess; the CPU result is
-measured.)
+up to 16 times slower than one thread in v10 (33 times when measured again on a
+quieter machine in v12), and private counters per thread, merged at the end,
+were fastest. The same lesson would apply, with the same remedy in a different
+form: private counters per block in shared memory, merged into the global ones
+at the end. (The remedy is a guess; the CPU result is measured.)
 
 ## Not a fit: the parts around the filters
 
