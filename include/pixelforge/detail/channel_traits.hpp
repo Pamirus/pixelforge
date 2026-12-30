@@ -16,10 +16,10 @@ namespace pixelforge::detail {
 // Up to v4 there was one specialization per type. Since v5 there is a single
 // template, and each function chooses its 8-bit or float code with
 // if constexpr. The branch that does not apply is discarded when the template
-// is instantiated. So filters.cpp compiles to the same object file as it did
+// is instantiated. So in v5 filters.cpp compiled to the same object file as
 // with the specializations, byte for byte, and a branch may hold code that
-// would not compile for the other type: unsigned{pixel[0]} below is an error
-// for a float pixel.
+// would not compile for the other type: std::uint32_t{red} in average() is an
+// error for a float, because braces do not allow a narrowing conversion.
 //
 // 8-bit channels are worked on in int, which holds results such as 250 + 20 or
 // 10 - 20 before they are clamped, and averages are rounded to whole numbers.
