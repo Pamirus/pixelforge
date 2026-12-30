@@ -56,14 +56,14 @@ The first configure downloads GoogleTest and Google Benchmark. Pass `-DPIXELFORG
 
 Time for one filter on a 3840 × 2160 photo (Apple A18 Pro, Apple Clang 21, Release build). The stages up to `v11` compare techniques; `v12` made the program itself faster:
 
-| Filter | What changed | `v11` | `v12` | Faster |
-|---|---|---|---|---|
-| Grayscale | The loop counts pixels, so Clang can vectorize it | 4.54 ms | 1.10 ms | 4.1 times |
-| Brightness | Saturating 8-bit arithmetic instead of 32-bit | 1.84 ms | 0.410 ms | 4.5 times |
-| Horizontal flip | NEON instructions that reverse 16 pixels at a time (on ARM) | 4.15 ms | 0.485 ms | 8.6 times |
-| Vertical flip | Rows are swapped in 64-byte pieces | 4.52 ms | 0.455 ms | 9.9 times |
-| Rotation | Works in blocks of 16 × 16 pixels | 11.5 ms | 4.75 ms | 2.4 times |
-| Box blur, radius 2 | Running sums instead of adding up the whole window for every pixel | 169 ms | 21.6 ms | 7.8 times |
+| Filter | What changed | `v11` (ms) | `v12` (ms) | Faster |
+|---|---|--:|--:|--:|
+| Grayscale | The loop counts pixels, so Clang can vectorize it | 4.54 | 1.10 | 4.1× |
+| Brightness | Saturating 8-bit arithmetic instead of 32-bit | 1.84 | 0.410 | 4.5× |
+| Horizontal flip | NEON instructions that reverse 16 pixels at a time (on ARM) | 4.15 | 0.485 | 8.6× |
+| Vertical flip | Rows are swapped in 64-byte pieces | 4.52 | 0.455 | 9.9× |
+| Rotation | Works in blocks of 16 × 16 pixels | 11.5 | 4.75 | 2.4× |
+| Box blur, radius 2 | Running sums instead of adding up the whole window for every pixel | 169 | 21.6 | 7.8× |
 
 Each time is the middle of three rounds of 30 runs on `images/cat-4k.jpg`.
 
