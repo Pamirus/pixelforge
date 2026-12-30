@@ -10,7 +10,8 @@
 // takes about a millisecond. This pool pays that once, in the constructor.
 //
 // The guess was wrong: starting threads costs 20 to 75 µs per call, and the
-// slowdown came from worker code that was not vectorized (README, v12 update).
+// slowdown came from worker code that was not vectorized (v10 in
+// docs/measurements.md).
 // The pool stays, because for small images those microseconds do count.
 //
 // How a call works. The pool has `threads - 1` workers; the calling thread is

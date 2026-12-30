@@ -89,8 +89,8 @@ void flip_vertical(BasicImageView<T> view);
 // The same result as flip_horizontal, written differently: instead of swapping
 // two pixels at a time it takes a block of 16 pixels from each end of the row
 // into small buffers and writes them back mirrored. It exists to find out why
-// flip_horizontal is slower than flip_vertical (see the v8 results in the
-// README); use flip_horizontal in the rest of the program.
+// flip_horizontal is slower than flip_vertical (see the v8 results in
+// docs/measurements.md); use flip_horizontal in the rest of the program.
 template <typename T>
 void flip_horizontal_blocked(BasicImageView<T> view);
 

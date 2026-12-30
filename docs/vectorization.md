@@ -198,7 +198,8 @@ What the comparison shows:
   Linux build is never timed here, so how much slower the vertical flip is
   with GCC was not measured. *Update (v12): the vertical flip no longer calls
   `swap_ranges`. Inlined into the command line's `FlipVertical` class, Clang
-  too swapped one byte at a time (README, v11 update), so the rows are now
+  too swapped one byte at a time
+  ([measurements.md](measurements.md#measurement-v11)), so the rows are now
   swapped in 64-byte pieces with `std::memcpy`.*
 - **GCC vectorizes the 8-bit rotation and Clang does not.** It is "versioned
   for aliasing" (a run-time check that source and result do not overlap) and

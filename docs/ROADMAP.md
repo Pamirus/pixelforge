@@ -1,6 +1,6 @@
 # Roadmap
 
-pixelforge was built in twelve stages (v0 to v11), and v12 collects the follow-ups. Each stage applies one group of C++ ideas to the same program, ends with a git tag (`v0` … `v12`), and adds a row to the results table in the README. Every stage stays tagged, so any two of them can be checked out and benchmarked against each other.
+pixelforge was built in twelve stages (v0 to v11), and v12 collects the follow-ups. Each stage applies one group of C++ ideas to the same program, ends with a git tag (`v0` … `v12`), and adds its numbers to [measurements.md](measurements.md) (until v12 they stood in the README). Every stage stays tagged, so any two of them can be checked out and benchmarked against each other.
 
 ## How the work is done
 

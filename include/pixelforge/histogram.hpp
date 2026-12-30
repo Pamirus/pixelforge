@@ -33,7 +33,7 @@
 // has just written takes the value from the core's own store buffer, so it
 // does not wait for the line; a load from a counter written long ago does.
 // Atomic adds work on the line itself and cannot do that, so for them one
-// shared counter is the worst case (README, v10, v12 update).
+// shared counter is the worst case (docs/measurements.md, v10).
 
 #include "pixelforge/image.hpp"
 

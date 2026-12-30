@@ -3,8 +3,8 @@
 pixelforge is a small photo filter program rewritten in twelve stages (v0 to
 v11, see [ROADMAP.md](ROADMAP.md)) to find out what modern C++ techniques cost
 on a real image: 3840 × 2160 pixels, 24.9 MB. Each stage added a technique, a
-test and a benchmark; the numbers are in the [README](../README.md) and the
-longer notes in this folder. A last stage, v12, went back to what the first
+test and a benchmark; the numbers are in [measurements.md](measurements.md) and
+the longer notes in this folder. A last stage, v12, went back to what the first
 version of this page called open or could not explain; its answers are included
 here. Everything was measured on one machine (Apple A18 Pro, six cores, Apple
 Clang 21, Release build) and, unless said, on a machine that was not quiet. This
@@ -41,10 +41,10 @@ expectation, and a later measurement or a look at the assembly changed it.
    50 MB one, and a copy reaches 53 to 126 GiB/s. It is limited by its
    instructions. The same filter in 8-bit arithmetic is 3.6 times faster and
    *is* memory-bound. ([memory-vs-compute.md](memory-vs-compute.md))
-2. **"The clamp is one max and one min per vector"** (README, v4 and v5). The
+2. **"The clamp is one max and one min per vector"** (v4 and v5). The
    assembly shows the bytes widened to 32 bits and four max and four min on
    four-lane vectors for every 16 bytes. This is the cause of 1. Corrected in
-   the README.
+   [measurements.md](measurements.md).
 3. **"Cores sharing the memory slow brightness down with threads"** (v10). In
    the light of 1, this guess is weaker too. Starting threads on every call is the
    other guess; neither was tested. *v12: it was neither.* Starting threads

@@ -173,8 +173,8 @@ TEST(Filters, ThresholdAtTheEnds)
                             [](std::uint8_t v) { return v == 0; }));
 }
 
-// The README compares the speed of the C and C++ filters, which only makes
-// sense if they compute the same thing.
+// docs/measurements.md compares the speed of the C and C++ filters, which only
+// makes sense if they compute the same thing.
 TEST(Filters, GrayscaleMatchesTheCBaseline)
 {
     Image image = make_test_image(31, 17);

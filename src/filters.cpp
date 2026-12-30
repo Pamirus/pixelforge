@@ -328,7 +328,7 @@ BasicImage<T> rotate_90_by_columns(const BasicImage<T>& image)
 // compiler cannot keep them in registers: the aliasing problem v9 and v10 also
 // had. Local variables whose addresses are never taken cannot be changed by
 // such a store. Even with the image in the fastest cache, the v3 loop takes
-// 2.3 times as long per pixel (v12, README).
+// 2.3 times as long per pixel (docs/measurements.md, v3).
 
 // Row y of the image, from left to right, becomes column height - 1 - y of the
 // result, from top to bottom: the reads are in order and the writes are a
@@ -407,7 +407,8 @@ BasicImage<T> rotate_90_tiled(const BasicImage<T>& image, int tile)
 // Blocks of 16 × 16 pixels. Measured in v12 on a 3840 × 2160 image: 5.2 ms
 // for 8-bit pixels against 13.6 ms for the v3 loop and 9.8 ms for the new
 // loop in the v3 order; blocks of 8 to 128 pixels were within 15% of each
-// other, and for float 32 and 64 were a little faster than 16 (README, v3).
+// other, and for float 32 and 64 were a little faster than 16 (v3 in
+// docs/measurements.md).
 template <typename T>
 BasicImage<T> rotate_90(const BasicImage<T>& image)
 {

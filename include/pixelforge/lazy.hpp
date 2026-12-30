@@ -55,7 +55,7 @@ struct Brightness {
             // had the same int arithmetic, about 41 instructions per 16 bytes
             // in three loops. The instructions, not the memory, set the time,
             // so saving two of the three trips through memory changed little;
-            // that is why the two tied in v9 (README, v12 update). Now the
+            // that is why the two tied in v9 (docs/measurements.md). Now the
             // chain is five vector instructions per 16 bytes and waits for
             // memory, and then the one pass wins.
             //
