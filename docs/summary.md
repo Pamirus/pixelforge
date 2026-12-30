@@ -1,4 +1,4 @@
-# pixelforge: what was measured, what turned out wrong, what is open
+# pixelforge: measurement results
 
 pixelforge is a small photo filter program rewritten in twelve stages (v0 to
 v11, see [ROADMAP.md](ROADMAP.md)) to find out what modern C++ techniques cost
@@ -8,8 +8,7 @@ longer notes in this folder. A last stage, v12, went back to what the first
 version of this page called open or could not explain; its answers are included
 here. Everything was measured on one machine (Apple A18 Pro, six cores, Apple
 Clang 21, Release build) and, unless said, on a machine that was not quiet. This
-page collects the results and, as important, the places where the first idea was
-wrong.
+page collects the results and shows what the measurements changed along the way.
 
 ## What the stages showed
 
@@ -32,7 +31,7 @@ The rows describe each stage as it was measured then. On a quieter machine
 (v12) the atomic counters of v10 were up to 33 times slower than the serial
 version, and the private ones 2.9 times faster.
 
-## Guesses that turned out wrong, or weaker than I wrote
+## What the measurements changed
 
 These are the most useful part. Each was written down as a likely cause or an
 expectation, and a later measurement or a look at the assembly changed it.
@@ -48,7 +47,7 @@ expectation, and a later measurement or a look at the assembly changed it.
    the README.
 3. **"Cores sharing the memory slow brightness down with threads"** (v10). In
    the light of 1, this guess is weaker too. Starting threads on every call is the
-   other guess; neither was tested. *v12: both were wrong.* Starting threads
+   other guess; neither was tested. *v12: it was neither.* Starting threads
    costs 22 to 74 µs, the slowdown was about 4 ms. The loops on the worker
    threads were not vectorized: a byte store may change the pointer captured by
    the lambda, so it was read again after every byte.
